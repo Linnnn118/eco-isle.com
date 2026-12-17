@@ -1,0 +1,107 @@
+#scene-container canvas.wildlife-target{cursor:pointer}
+#atlas-hover{position:absolute;z-index:2;pointer-events:none;border-radius:8px;padding:.35rem .7rem;background:#153b37;color:#fff;font-size:.84rem}
+#wildlife-atlas{--paper:#f2eee4;--card:#fcfaf4;--ink:#303a31;--muted:#626a5c;--edge:#dfd9ca;--sage:#e4e9d9;--accent:#455b42;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;color:var(--ink);background:var(--paper);font:14px/1.55 "Aptos","Microsoft YaHei",system-ui,sans-serif}
+#wildlife-atlas[open]{display:grid;grid-template-rows:auto minmax(0,1fr)}
+#wildlife-atlas [hidden]{display:none!important}
+#wildlife-atlas button,#wildlife-atlas select{font:inherit;color:inherit}
+#wildlife-atlas button{cursor:pointer}
+#wildlife-atlas button:focus-visible,#wildlife-atlas select:focus-visible,#wildlife-atlas a:focus-visible{outline:2px solid #6c805f;outline-offset:3px}
+#wildlife-atlas a{color:var(--accent);text-underline-offset:2px}
+.atlas-header{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:.29rem clamp(.8rem,2.1vw,1.8rem);border-bottom:1px solid var(--edge);background:var(--paper)}
+#atlas-title{font:600 1.02rem/1.15 Georgia,"Songti SC","SimSun",serif}
+#atlas-return,#atlas-map-close,.atlas-gallery-actions button,.atlas-map-controls button{background:var(--card);border:1px solid var(--edge);border-radius:7px;padding:.38rem .74rem;white-space:nowrap}
+#atlas-return:hover,#atlas-map-close:hover,.atlas-gallery-actions button:hover,.atlas-map-controls button:hover{border-color:#a9b19c;background:var(--sage)}
+#wildlife-atlas #atlas-return{display:inline-flex;align-items:center;gap:.45rem;padding:.25rem .66rem;border-radius:999px;background:#e6ebdd;color:#30482f;border-color:#c4cfb8;font-size:.75rem;font-weight:600}
+#atlas-return span{width:1.35rem;line-height:1.35rem;text-align:center;background:#f8faf2;border-radius:50%;font-size:.94rem}
+#wildlife-atlas #atlas-return:hover{background:#d6dfc9;border-color:#9cae90}
+.atlas-grid{display:grid;grid-template-columns:minmax(118px,12%) minmax(0,1fr) minmax(290px,28%);min-height:0}
+.atlas-sidebar{display:flex;flex-direction:column;gap:1rem;padding:.9rem .65rem;border-right:1px solid var(--edge);overflow:auto}
+.atlas-sidebar h2{margin:0 0 .65rem .42rem;color:var(--muted);font-size:.77rem;font-weight:550}
+#atlas-categories{display:grid;gap:.22rem}
+#atlas-categories button{padding:.42rem .55rem;text-align:left;border:1px solid transparent;border-radius:7px;background:transparent;font-size:.86em}
+#atlas-categories button:hover{background:#ebe9dd}
+#atlas-categories button[aria-pressed=true]{background:var(--sage);border-color:#cbd3bf;color:#344b34;font-weight:650}
+#atlas-categories button:disabled{color:var(--muted);cursor:default;background:transparent}
+#atlas-empty{grid-column:2/-1;padding:clamp(1.4rem,5vw,5rem);font-size:1rem}
+.atlas-no-discoveries .atlas-gallery,.atlas-no-discoveries .atlas-info,.atlas-no-discoveries .atlas-map-card{display:none}
+.atlas-gallery{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-width:0;min-height:0;padding:1rem clamp(.8rem,2vw,1.8rem)}
+#atlas-species{position:relative;display:flex;gap:.55rem;overflow-x:auto;padding:.22rem .2rem .6rem;scrollbar-width:thin;scrollbar-color:#b8c0ad transparent}
+#atlas-species button{flex:0 0 92px;display:grid;grid-template-rows:42px auto;gap:.28rem;align-items:center;justify-items:center;min-height:72px;padding:.35rem .25rem;border:1px solid var(--edge);border-radius:8px;background:var(--card);font-size:.78em;white-space:nowrap}
+#atlas-species img{display:block;width:58px;height:42px;object-fit:cover;border-radius:4px}
+#atlas-species button:hover{border-color:#9caa90}
+#atlas-species button[aria-pressed=true]{background:var(--sage);border-color:#889a7d;color:#31452f}
+.atlas-photo-stage{display:grid;place-items:center;min-height:0;overflow:auto;padding:clamp(.7rem,2vh,1.4rem) 0}
+.atlas-portrait{margin:0;max-width:100%;text-align:center;min-width:0}
+#atlas-image{display:block;max-width:100%;height:min(69vh,760px);width:auto;margin:auto;object-fit:contain;border-radius:5px}
+#atlas-image-fallback{padding:3rem 1rem;border:1px dashed var(--edge);border-radius:8px;color:var(--muted)}
+#atlas-credits{font-size:.74rem;color:var(--muted);margin:.7rem auto 0;max-width:62ch;overflow-wrap:anywhere}
+.atlas-gallery-actions{text-align:center;min-height:2rem;font-size:.8rem}
+.atlas-info{display:grid;grid-template-rows:minmax(0,1fr);min-height:0;margin:.85rem .85rem .85rem 0;padding:1rem;background:var(--card);border:1px solid var(--edge);border-radius:11px}
+.atlas-info-content{min-height:0;overflow:auto;padding-right:.32rem;scrollbar-width:thin}
+#atlas-family{font-size:.69rem;letter-spacing:.06em;color:var(--muted)}
+#atlas-name{margin:.2rem 0 .16rem;font:600 clamp(1.55rem,2.25vw,2.35rem)/1.16 Georgia,"Songti SC","SimSun",serif;letter-spacing:.012em}
+#atlas-english{margin:.15rem 0;font-size:.88rem}
+#atlas-latin{color:var(--muted);font:italic .93rem Georgia,serif}
+#atlas-tags{display:flex;flex-wrap:wrap;gap:.3rem;padding:0;margin:.68rem 0;list-style:none}
+#atlas-tags li{background:var(--sage);color:#435740;padding:.13rem .6rem;border-radius:999px;font-size:.73rem}
+#atlas-fields{display:grid;grid-template-columns:minmax(72px,auto) minmax(0,1fr);gap:.5rem .65rem;margin:.6rem 0;padding:.68rem 0;border-top:1px solid var(--edge);border-bottom:1px solid var(--edge);font-size:.81rem}
+#atlas-fields dt{font-weight:600;color:#465842}
+#atlas-fields dd{margin:0;white-space:pre-line;overflow-wrap:anywhere}
+.atlas-info details{font-size:.79rem;color:var(--muted)}
+#atlas-sources{display:grid;gap:.3rem;margin-top:.35rem;overflow-wrap:anywhere}
+.atlas-map-card{position:relative;display:grid;gap:.42rem;width:100%;margin-top:auto;text-align:left;padding:.45rem;border:1px solid #cad3bd;border-radius:8px;background:#eef0e5}
+.atlas-map-card:hover{background:var(--sage);border-color:#8b9c81}
+#atlas-map-preview{display:block;width:100%;aspect-ratio:1.2;object-fit:contain;background:#f8f5ea;border-radius:4px}
+.atlas-map-card strong,.atlas-map-card small{display:block}
+.atlas-map-card strong{font-size:.78rem;line-height:1.42;font-weight:650}
+.atlas-map-card small{font-size:.67rem;margin-top:.26rem;color:var(--muted)}
+.atlas-map-expand{position:absolute;top:.6rem;right:.6rem;line-height:1.2rem;width:1.2rem;text-align:center;border-radius:4px;background:#fcfaf4e8;color:var(--accent)}
+#atlas-map-dialog{box-sizing:border-box;width:min(1460px,calc(100vw - 36px));max-width:none;max-height:calc(100dvh - 28px);margin:auto;padding:0;overflow:auto;background:var(--card);color:var(--ink);border:1px solid var(--edge);border-radius:12px;box-shadow:0 20px 70px #2a302848}
+#atlas-map-dialog::backdrop{background:#282f2766}
+.atlas-map-panel{padding:clamp(.85rem,2.2vw,1.5rem)}
+.atlas-map-title{display:flex;justify-content:space-between;align-items:center;gap:.65rem;margin-bottom:.65rem}
+.atlas-map-title h2{margin:0;font:600 1.2rem Georgia,"Songti SC","SimSun",serif}
+.atlas-map-controls{display:flex;flex-wrap:wrap;gap:.35rem;font-size:.8rem}
+.atlas-map-controls button[aria-pressed=true]{background:var(--sage);border-color:#97a78a;color:#31452f}
+.atlas-map-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(205px,23%);gap:1rem;align-items:start;margin:.6rem 0}
+#atlas-map{display:block;width:100%;height:clamp(360px,72dvh,850px);background:#f3f2e7;border:1px solid var(--edge);border-radius:8px}
+.atlas-map-record{max-height:72dvh;overflow:auto}
+.atlas-map-record,#atlas-map-photo-credit,.atlas-map-credit{font-size:.8rem}
+#atlas-point-detail p,#atlas-map-status{margin:.3rem 0}
+#atlas-points{display:block;width:100%;margin:.3rem 0;padding:.25rem;background:var(--card);border:1px solid var(--edge);border-radius:5px}
+#atlas-map-photo-image{display:block;max-width:100%;max-height:28vh;object-fit:contain;border-radius:5px;margin:.6rem 0 .3rem}
+#atlas-map-photo-credit{overflow-wrap:anywhere;color:var(--muted)}
+@media(max-width:880px){
+  .atlas-grid{grid-template-columns:106px minmax(0,1fr) minmax(226px,32%)}
+  .atlas-info{padding:.75rem}
+  #atlas-image{height:min(63vh,630px)}
+}
+@media(max-width:680px){
+  #wildlife-atlas[open]{display:block}
+  .atlas-header{position:sticky;top:0;z-index:1}
+  .atlas-grid{display:flex;flex-direction:column}
+  .atlas-sidebar{display:contents}
+  .atlas-sidebar nav{padding:.65rem .9rem;border-bottom:1px solid var(--edge)}
+  .atlas-sidebar h2{display:none}
+  #atlas-categories{display:flex;flex-wrap:wrap}
+  .atlas-gallery{min-height:0;padding:.72rem .9rem}
+  #atlas-image{height:min(52vh,470px)}
+  .atlas-info{margin:0 .9rem .9rem;padding:.85rem}
+  .atlas-info-content{overflow:visible}
+  .atlas-map-card{order:3;grid-template-columns:90px minmax(0,1fr);align-items:center;align-self:flex-start;width:min(310px,calc(100% - 1.8rem));margin:.1rem .9rem 1rem}
+  .atlas-map-layout{grid-template-columns:1fr}
+  #atlas-map{height:56dvh}
+  .atlas-map-record{max-height:none}
+}
+#wildlife-atlas {
+  --paper:#fcf1da;--card:#fff9ed;--edge:#e1d2b8;--ink:#49483b;--sage:#e8ecd3;
+  inset:0;width:min(1050px,calc(100vw - 44px));height:min(750px,calc(100dvh - 44px));
+  margin:auto;border:1px solid #c8b38b;border-radius:18px;overflow:hidden;
+  box-shadow:0 16px 55px #23363360;
+}
+#wildlife-atlas::backdrop {background:#1b322d42}
+#atlas-title {font-size:1.13rem}
+.atlas-header {padding:.55rem .86rem}
+.atlas-portrait,.atlas-portrait img {border-radius:12px}
+#atlas-image {height:min(59vh,610px);max-width:100%;object-fit:contain}
+@media(max-width:680px){#wildlife-atlas{width:calc(100vw - 16px);height:calc(100dvh - 22px);overflow:auto}}

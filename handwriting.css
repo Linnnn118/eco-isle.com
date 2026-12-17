@@ -1,0 +1,11 @@
+@font-face {
+  font-family:"Island Handwriting";
+  src:url("assets/LXGWWenKai-Light.woff2") format("woff2");
+  font-style:normal;
+  font-weight:300;
+  font-display:swap;
+}
+:root {--island-hand:"Island Handwriting","LXGW WenKai","Kaiti SC",KaiTi,"Ink Free",cursive}
+body,body *,button,input,select,textarea,svg text {
+  font-family:var(--island-hand)!important;
+}

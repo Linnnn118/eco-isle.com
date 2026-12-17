@@ -1,0 +1,65 @@
+/* 1.0 paper-surface rules for the ported wildlife atlas. Kept separate from
+   the base wildlife-atlas.css so the 3.0 journal and HUD themes stay untouched. */
+#wildlife-atlas {
+  --island-hand: var(--font);
+  --field-paper: #f8eed8;
+  --field-paper-grain:
+    repeating-linear-gradient(106deg, #81563207 0 1px, transparent 1px 5px),
+    repeating-linear-gradient(7deg, #ae885813 0 .65px, transparent .7px 8px);
+  width: min(1300px, calc(100vw - 36px));
+  height: min(850px, calc(100dvh - 36px));
+  --paper: var(--field-paper);
+  --card: #fff6e8;
+  border: 0 !important;
+  background: var(--field-paper-grain), var(--field-paper);
+  box-shadow: 0 12px 42px #21292460;
+}
+#wildlife-atlas *,
+#atlas-map-dialog * { scrollbar-width: none !important; }
+#wildlife-atlas *::-webkit-scrollbar,
+#atlas-map-dialog *::-webkit-scrollbar { display: none !important; }
+#atlas-map-dialog {
+  border: 0 !important;
+  background: var(--field-paper-grain), var(--field-paper);
+  box-shadow: 0 12px 42px #21292460;
+}
+#wildlife-atlas :is(button, select),
+#atlas-map-dialog :is(button, select) { border: 0 !important; }
+#wildlife-atlas :is(button, a, select):focus-visible,
+#atlas-map-dialog :is(button, a, select):focus-visible {
+  outline: 2px dashed #716a4e;
+  outline-offset: 3px;
+}
+#wildlife-atlas .atlas-header,
+#wildlife-atlas .atlas-sidebar,
+#wildlife-atlas .atlas-info,
+#wildlife-atlas #atlas-fields,
+#wildlife-atlas .atlas-map-card { border: 0 !important; }
+#wildlife-atlas .atlas-header { background: transparent; }
+#wildlife-atlas .atlas-info { background: var(--field-paper-grain), #fffaef; }
+#wildlife-atlas .atlas-portrait img,
+#wildlife-atlas #atlas-map-preview { border-radius: 3px; }
+#wildlife-atlas #atlas-species button { background: transparent; border-radius: 8px; }
+#wildlife-atlas #atlas-species button[aria-pressed=true],
+#wildlife-atlas #atlas-categories button[aria-pressed=true] { background: #e4e8ce; }
+#wildlife-atlas .atlas-photo-stage { padding-block: .2rem; }
+#wildlife-atlas .atlas-map-card { background: #e9ebd855; }
+#wildlife-atlas .atlas-header,
+#wildlife-atlas .atlas-header #atlas-title,
+#wildlife-atlas #atlas-return,
+#wildlife-atlas #atlas-name,
+#wildlife-atlas #atlas-categories,
+#wildlife-atlas #atlas-species,
+#wildlife-atlas .atlas-map-card { font-family: var(--island-hand); }
+#wildlife-atlas #atlas-image {
+  width: min(100%, 850px);
+  max-width: 100%;
+  height: min(66dvh, 720px);
+  max-height: none;
+  object-fit: contain;
+}
+#wildlife-atlas .atlas-portrait { width: 100%; }
+@media(max-width: 680px) {
+  #wildlife-atlas { width: calc(100vw - 14px); height: calc(100dvh - 18px); }
+  #wildlife-atlas #atlas-image { height: auto; max-height: 58dvh; }
+}

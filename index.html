@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>潮汐手记 · 我的岛 3.0</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%236fbfc8'/%3E%3Cpath d='M13 35c8-14 25-18 38-8-4 12-24 18-38 8Z' fill='%233e7567'/%3E%3Cpath d='M28 40V26' stroke='%231e544d' stroke-width='4'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="field-journal.css"><link rel="stylesheet" href="archive-shelf.css"><link rel="stylesheet" href="island-ui.css"><link rel="stylesheet" href="wildlife-atlas.css"><link rel="stylesheet" href="wildlife-atlas-theme.css"><link rel="stylesheet" href="intro.css">
+<link rel="preload" as="image" href="data/opening-poster.jpg" fetchpriority="high">
+<script>
+(() => {
+  const params = new URLSearchParams(location.search);
+  const skip = params.get('dev') === '1' || params.get('sample') === '1' || params.get('fresh') === '1';
+  window.__islandSkipIntro = skip;
+  if (skip) document.documentElement.dataset.skipOpening = 'true';
+})();
+</script>
+</head>
+<body>
+  <section id="opening" aria-label="潮汐手记 · 地球">
+    <div id="opening-stage"><img id="opening-poster" src="data/opening-poster.jpg" alt="" fetchpriority="high"></div>
+    <div id="opening-prompt"></div>
+  </section>
+  <nav id="title-menu" aria-label="游戏菜单">
+    <button id="continue-game" type="button" disabled>继续探索</button>
+    <button id="new-game" type="button">新游戏</button>
+    <small id="save-summary">正在读取本机存档…</small>
+  </nav>
+  <div id="play">
+    <div id="scene" aria-label="3D 空岛"></div>
+    <div id="scene-shade" aria-hidden="true"></div>
+
+    <header id="island-head" class="island-head ui-card">
+      <div id="map-frame"><canvas id="mini" width="360" height="360" title="点击陆地瞬移"></canvas><button id="zoom-map" title="缩放小地图">⤢</button></div>
+      <span hidden id="size-label"></span><span hidden id="guest-count"></span>
+      <div class="map-tools"><button id="view-btn">第一人称</button><button id="empty-hand" title="空手 · Esc">空手</button></div>
+      <div class="visit-inbox">
+        <button id="visit-button" aria-label="动物来访信箱" aria-expanded="false" aria-controls="visit-mail">✉<i id="visit-dot" hidden></i></button>
+        <strong id="visit-time"></strong>
+        <div id="visit-mail" hidden></div>
+      </div>
+      <div class="map-tools" id="guide-tools" hidden><button id="guide-toggle" aria-expanded="false" aria-controls="test-panel">建造提示</button>
+        <a id="test-link" href="?dev=1" target="_blank" rel="noopener" title="继续独立测试岛，自动保存">测试岛 ↗</a>
+      </div>
+      <section id="test-panel" hidden aria-label="建造提示">
+        <div><b id="test-title"></b><small id="test-progress"></small></div>
+        <div><select id="test-species" aria-label="目标物种"></select><button id="test-next">推荐目标</button></div>
+        <small id="guide-now"></small>
+        <p id="test-status" aria-live="polite"></p>
+        <button hidden id="guide-tool"></button>
+        <small id="test-range"></small>
+        <ul id="test-gates"></ul>
+        <small id="test-habitat"></small>
+        <div id="test-files" hidden><button id="test-export">导出备份</button><label>导入备份<input hidden type="file" id="test-import" accept=".json"></label></div>
+      </section>
+      <button hidden id="expand-btn"></button>
+    </header>
+
+    <div id="toast" class="toast" role="status" hidden></div>
+
+    <button id="house-settings" class="ui-pill">小屋设置</button><button class="ui-pill" id="exit-room" hidden>回到岛上</button><div id="top-actions" class="top-actions">
+      <div id="weather"></div>
+      <button type="button" id="day-btn" aria-pressed="false" title="长按让昼夜、来访等待和访客停留同步加速 5 倍，松开恢复。">08:00</button>
+      <div class="shortcuts">
+        <button id="cabin-btn" title="前往木屋" aria-label="前往木屋"><svg viewBox="0 0 24 24"><path d="M2 11L12 3 22 11M5 9V21H19V9M10 21V14H14V21"/></svg></button>
+        <button id="basket-btn" title="材料筐" aria-label="材料筐" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M2 10H22L19 20H5ZM7 10L11 3M17 10L13 3M9 13V17M15 13V17"/></svg></button>
+      </div>
+    </div>
+    <dialog id="welcome"><form method="dialog"><button class="dialog-close" aria-label="关闭">×</button></form>
+    <img src="assets/lyra.png" alt="Lyra"><small>LYRA　·　上岛第一天</small>
+    <h2>给小动物安一个家</h2>
+    <p>先试试给中华蟾蜍挖个浅水塘。昼夜会自动交替。白天挖好池塘，入夜后再去水边找它。</p>
+    <ol><li>打开右上角的材料筐，选「水陆」里的淡水，在空草地上挖出一小片浅塘。</li><li>岸边留些草地，中华蟾蜍说不定会喜欢。点 Lyra 头像问她下一步，或者看看手记里每个小动物喜欢什么。</li><li>按 Esc 空手拖动小岛，滚轮拉近。点小地图瞬移，用 WASD 走近发光的动物。</li><li>右上角先只有「初春和风」。动物收入手记后，会点亮它们也出现的其他天色；每记录 3 种新动物，材料筐会添一批材料。</li></ol>
+    <button id="start-build">打开材料筐</button></dialog>
+    <aside hidden id="materials" class="materials ui-card" aria-label="材料筐">
+      <div class="panel-title">材料筐</div>
+      <div id="rack-tabs" class="rack-tabs" role="tablist" aria-label="材料分类">
+        <button type="button" class="on" data-rack="land" role="tab" aria-selected="true">水陆</button>
+        <button type="button" data-rack="plant" role="tab" aria-selected="false" title="36 种 E 植物">植物 8</button>
+        <button type="button" data-rack="structure" role="tab" aria-selected="false">构件</button>
+      </div>
+      <div id="material-progress" class="material-progress"></div>
+      <div id="rack-list" class="rack-list" role="tabpanel"></div>
+      <div id="rack-scroll-note" class="rack-scroll-note" hidden>上下滑动查看 36 种植物</div>
+      <div class="brush-line">
+        <span id="brush-caption">笔刷</span>
+        <div id="brush-buttons" class="seg" role="group" aria-label="笔刷大小">
+          <button type="button" data-brush="1">1</button>
+          <button type="button" data-brush="3" class="on">3</button>
+          <button type="button" data-brush="5">5</button>
+        </div>
+        <span id="footprint-readout" class="footprint-readout" hidden></span>
+      </div>
+      <div class="rack-actions">
+        <button id="clear-btn" type="button" class="mini-btn">收回</button>
+        <button id="undo-btn" type="button" class="mini-btn" disabled>撤销</button>
+        
+      </div>
+    </aside>
+
+    <div id="hint-pill" class="hint-pill">选材料后点击地面 · 按住拖动可连片 · 右键拖动环顾 · 滚轮缩放</div>
+
+    <button id="journal-btn" class="journal-btn" type="button" aria-haspopup="dialog" aria-controls="field-journal">
+      <span class="journal-cover" aria-hidden="true"><i></i><b>岛屿拾迹</b></span>
+      <span id="journal-count" class="journal-count">0</span>
+    </button>
+
+    <div id="news-card" class="news-card" hidden>
+      <img id="news-photo" src="" alt="">
+      <div class="news-copy">
+        <span>已收入手记：</span>
+        <strong id="news-name"></strong><small>已入住，会一直留在岛上</small>
+      </div>
+      <button id="news-open" type="button">看看</button>
+    </div>
+
+    <section id="lyra-dialogue" aria-label="Lyra 的对话" hidden>
+      <span class="lyra-portrait" aria-hidden="true"></span>
+      <div class="lyra-dialogue-copy">
+        <strong>Lyra</strong>
+        <p id="lyra-line" aria-hidden="true"></p>
+        <span class="lyra-spoken" role="status"></span>
+      </div>
+      <button type="button" class="lyra-next" id="lyra-next" aria-label="下一句">⌄</button>
+      <button type="button" class="lyra-close" id="lyra-close" aria-label="收起对话">×</button>
+    </section>
+    <button id="lyra-avatar" class="lyra-avatar" type="button" aria-label="问问 Lyra" title="问问 Lyra">
+      <span class="lyra-face" aria-hidden="true"></span>
+      <span id="lyra-unread" class="lyra-unread" hidden></span>
+    </button>
+
+    <dialog id="field-journal" aria-labelledby="journal-title">
+    <header class="journal-heading">
+      <div>
+        <p>Lyra 的群岛 · 野外观察手册</p>
+        <h2 id="journal-title">岛屿拾迹</h2>
+      </div>
+      <div class="journal-overall">
+        <span>已记录 <strong id="journal-total"></strong></span>
+        <progress id="journal-progress" aria-label="群岛记录进度"></progress>
+      </div>
+      <form method="dialog"><button class="journal-close" type="submit" aria-label="合上手册" autofocus>×</button></form>
+    </header>
+    <div class="journal-layout">
+      <section class="journal-collection" aria-label="观察卡片">
+        <nav id="journal-habitats" aria-label="按星级筛选"></nav>
+        <div class="journal-toolbar">
+          <div id="journal-states" role="group" aria-label="按发现状态筛选">
+            <button type="button" data-state="all" aria-pressed="true">全部卡片</button>
+            <button type="button" data-state="found" aria-pressed="false">已记录</button>
+            <button type="button" data-state="missing" aria-pressed="false">未记录</button>
+          </div>
+          <span id="journal-result-count" aria-live="polite"></span>
+        </div>
+        <div class="journal-scroll">
+          <p id="journal-no-results" hidden></p>
+          <div id="journal-cards" role="group" aria-label="物种卡片"></div>
+        </div>
+      </section>
+      <section class="journal-detail" aria-labelledby="journal-detail-name">
+        <button id="journal-back-to-cards" type="button">↑ 回到卡片</button>
+        <div id="journal-detail-art"></div>
+        <div class="journal-detail-body">
+          <p id="journal-detail-status"></p>
+          <h3 id="journal-detail-name"></h3>
+          <dl id="journal-detail-facts"></dl>
+          <section id="journal-behaviors" class="journal-behaviors" aria-label="行为观察" aria-live="polite"></section>
+          <dl id="journal-detail-facts-after"></dl>
+          <button id="journal-read-archive" type="button">翻阅完整档案 <span aria-hidden="true">↗</span></button>
+          </div>
+      </section>
+    </div>
+  </dialog><dialog id="caretaker-wall" aria-labelledby="wall-title">
+    <header><h2 id="wall-title">观察档案墙</h2><button type="button" data-leave-wall>← 回到木屋</button></header>
+    <nav id="wall-groups" aria-label="按动物类群查找"></nav>
+    <div id="wall-shelf" aria-label="物种卡片"></div>
+    <footer><button type="button" data-wall-step="-1" aria-label="上一张">←</button><p id="wall-caption" aria-live="polite"></p><button type="button" data-wall-step="1" aria-label="下一张">→</button></footer>
+  </dialog><dialog id="wildlife-atlas" aria-labelledby="atlas-title">
+    <header class="atlas-header">
+      <span id="atlas-title">上海野生动物档案</span>
+      <button id="atlas-return" type="button"><span aria-hidden="true">←</span> 返回场景</button>
+    </header>
+    <div class="atlas-grid">
+      <aside class="atlas-sidebar">
+        <nav aria-label="物种分类">
+          <h2>动物类群</h2>
+          <div id="atlas-categories"></div>
+        </nav>
+        <button class="atlas-map-card" id="atlas-map-open" type="button" aria-haspopup="dialog">
+          <img id="atlas-map-preview" src="data/shanghai-map-thumbnail.jpg" alt="">
+          <span><strong>看看人类狗仔队在上海哪里发现了我</strong><small id="atlas-map-preview-count"></small></span>
+          <span aria-hidden="true" class="atlas-map-expand">↗</span>
+        </button>
+      </aside>
+      <p id="atlas-empty" hidden>还没有记录动物。回到场景，循光寻找并点击动物，把它的资料收进档案。</p>
+      <section class="atlas-gallery" aria-label="物种照片">
+        <nav id="atlas-species" aria-label="选择物种"></nav>
+        <div class="atlas-photo-stage">
+          <figure class="atlas-portrait">
+            <img id="atlas-image" alt="" hidden>
+            <div id="atlas-image-fallback" hidden></div>
+            <figcaption id="atlas-credits"></figcaption>
+          </figure>
+        </div>
+        <div class="atlas-gallery-actions">
+          <button id="atlas-next-photo" type="button">换一个观测地点</button>
+        </div>
+      </section>
+      <article class="atlas-info">
+        <div class="atlas-info-content">
+          <div id="atlas-family"></div>
+          <h1 id="atlas-name"></h1>
+          <p id="atlas-english" lang="en"></p>
+          <i id="atlas-latin"></i>
+          <ul id="atlas-tags"></ul>
+          <dl id="atlas-fields"></dl>
+          <details><summary>资料来源</summary><div id="atlas-sources"></div></details>
+        </div>
+      </article>
+    </div>
+    <dialog id="atlas-map-dialog" aria-labelledby="atlas-map-heading">
+      <section class="atlas-map-panel">
+        <div class="atlas-map-title">
+          <h2 id="atlas-map-heading">上海观测地图</h2>
+          <button id="atlas-map-close" type="button">返回档案</button>
+        </div>
+        <div class="atlas-map-controls">
+          <button id="atlas-map-photo" type="button">当前观测</button>
+          <button id="atlas-map-all" type="button">全部点位</button>
+          <button id="atlas-map-next-photo" type="button">换一个观测地点</button>
+        </div>
+        <div class="atlas-map-layout">
+          <iframe id="atlas-map" title="上海街道、分区和物种观测地图"></iframe>
+          <div class="atlas-map-record">
+            <p id="atlas-map-status" role="status"></p>
+            <label id="atlas-point-picker" hidden>选择观察记录 <select id="atlas-points"></select></label>
+            <div id="atlas-point-detail" aria-live="polite"></div>
+            <img id="atlas-map-photo-image" alt="" hidden>
+            <div id="atlas-map-photo-credit"></div>
+          </div>
+        </div>
+      </section>
+    </dialog>
+  </dialog><dialog id="cabin-dialog" class="cabin-dialog">
+      <div class="cabin-hero">
+        <img src="assets/cabin-room.jpg" alt="">
+        <div class="cabin-hero-shade"></div>
+        <div class="cabin-hero-copy">
+          <span class="kicker">Lyra 的小屋</span>
+          <h2>她在这儿讲解，也记着岛上的小事</h2>
+        </div>
+        <button class="dialog-close light" type="button" data-close="cabin-dialog" aria-label="合上">×</button>
+      </div>
+      <button class="ui-pill" id="enter-room">走进木屋</button><button class="ui-pill" id="shelf-prompt">翻阅观察档案墙 ↗</button><div class="cabin-tabs" role="tablist">
+        <button type="button" class="on" data-cabin-tab="guide" role="tab" aria-selected="true">讲解</button>
+        <button type="button" data-cabin-tab="island" role="tab" aria-selected="false">岛务</button>
+      </div>
+      <section class="cabin-panel" data-cabin-panel="guide">
+        <div class="setting-row">
+          <div><h3>讲解模式</h3><p>决定 Lyra 平常说多少。来访和离开消息保存在信封里。</p></div>
+          <div class="seg mode-seg" role="group" aria-label="讲解模式">
+            <button type="button" data-mode="detailed">详细</button>
+            <button type="button" data-mode="short">简短</button>
+            <button type="button" data-mode="quiet">安静</button>
+          </div>
+        </div>
+        <div class="setting-row">
+          <div><h3>提示强度</h3><p>只影响她把话说得轻，还是说得细。</p></div>
+          <div class="seg hint-seg" role="group" aria-label="提示强度">
+            <button type="button" data-hint="direction">方向</button>
+            <button type="button" data-hint="vague">多说一点</button>
+          </div>
+        </div>
+        <label class="switch-row">
+          <span><b>收录成功提醒</b><small>点中访客后，左下角会提示“已收入手记”，点“看看”翻阅。</small></span>
+          <input id="announce-guests" type="checkbox" checked>
+          <i class="switch-ui" aria-hidden="true"></i>
+        </label>
+        <p class="fineprint">她只描述看见的风景和岛上的动静。</p>
+      </section>
+      <section class="cabin-panel" data-cabin-panel="island" hidden>
+        <div class="island-stats">
+          <div><span>岛屿</span><strong id="cabin-size">80 × 80</strong></div>
+          <div><span>此刻在岛</span><strong id="cabin-guests">0</strong></div>
+          <div><span>手记</span><strong id="cabin-journal">0 / 47</strong></div>
+        </div>
+        <div class="cabin-action-row">
+          <button hidden id="cabin-expand"></button>
+          <button id="cabin-sample" type="button" class="mini-btn">看看别人搭的</button>
+          <button id="cabin-restart" type="button" class="mini-btn danger">重新开始</button>
+        </div>
+        <div class="cabin-notes">
+          <h3>她的小注</h3>
+          <ul id="cabin-log" class="cabin-log"></ul>
+        </div>
+      </section>
+    </dialog>
+
+    <div id="loading" class="loading">
+      <span class="kicker">潮汐手记</span>
+      <h1>我的岛</h1>
+      <p>正在把海和草地铺开……</p>
+    </div>
+  </div>
+
+  <script src="vendor/three.min.js"></script>
+  <script src="vendor/GLTFLoader.js"></script>
+  <script src="vendor/lyra-actor.js"></script>
+  <script>
+    window.T = window.THREE;
+    window.ball = new T.IcosahedronGeometry(1, 1);
+    window.stem = new T.CylinderGeometry(.7, 1, 1, 9);
+  </script>
+  <script src="vendor/wildlife-behavior.js"></script>
+  <script src="vendor/wetland-bird.js"></script>
+  <script src="vendor/blender-island-meshes.js"></script>
+  <script src="vendor/motion.js"></script>
+  <script src="vendor/animals.js"></script>
+  <script src="vendor/wildlife-placements.js"></script>
+  <script src="vendor/caretaker-model.js"></script>
+  <script src="vendor/grove.js"></script>
+  <script src="data.js"></script>
+  <script src="vendor/wildlife-extra-behaviors.js"></script>
+  <script src="plant-traits.js"></script>
+  <script src="vendor/plant-art.js"></script>
+  <script src="engine.js"></script>
+  <script src="vendor/forecast.js"></script><script src="world.js"></script>
+  <script src="vendor/journal-animals.js"></script><script src="vendor/archive-shelf.js"></script><script src="profiles.js"></script>
+  <script src="data/species.js"></script>
+  <script src="data/wildlife-media.js"></script>
+  <script src="data/wildlife-observations.js"></script>
+  <script src="wildlife-atlas.js"></script>
+  <script src="intro/d3.min.js"></script>
+  <script src="intro/globe-coastlines.js"></script>
+  <script src="intro/globe-reference-palette.js"></script>
+  <script src="intro/globe-terrain-3d.js"></script>
+  <script src="intro/globe-props-3d.js"></script>
+  <script src="intro/globe-oil-pass.js"></script>
+  <script src="intro/city-models/bay-observatory.js"></script>
+  <script src="intro/city-models/blue-glass-offices.js"></script>
+  <script src="intro/city-models/canal-houses.js"></script>
+  <script src="intro/city-models/copper-clock-house.js"></script>
+  <script src="intro/city-models/customs-annex.js"></script>
+  <script src="intro/city-models/east-arcade.js"></script>
+  <script src="intro/city-models/east-exchange.js"></script>
+  <script src="intro/city-models/east-pier-house.js"></script>
+  <script src="intro/city-models/garden-residence.js"></script>
+  <script src="intro/city-models/jade-tower.js"></script>
+  <script src="intro/city-models/jin-mao.js"></script>
+  <script src="intro/city-models/mint-courtyard.js"></script>
+  <script src="intro/city-models/north-exchange.js"></script>
+  <script src="intro/city-models/north-terraces.js"></script>
+  <script src="intro/city-models/oriental-pearl.js"></script>
+  <script src="intro/city-models/pearl-office.js"></script>
+  <script src="intro/city-models/promenade-hall.js"></script>
+  <script src="intro/city-models/quay-pavilion.js"></script>
+  <script src="intro/city-models/red-roof-hotel.js"></script>
+  <script src="intro/city-models/river-arcade.js"></script>
+  <script src="intro/city-models/river-institute.js"></script>
+  <script src="intro/city-models/saffron-hotel.js"></script>
+  <script src="intro/city-models/shanghai-tower.js"></script>
+  <script src="intro/city-models/stone-corner-house.js"></script>
+  <script src="intro/city-models/terrace-house.js"></script>
+  <script src="intro/city-models/tram-office.js"></script>
+  <script src="intro/city-models/willow-hotel.js"></script>
+  <script src="intro/city-models/world-financial-center.js"></script>
+  <script src="intro/shanghai-city.js"></script>
+  <script src="intro/globe-opening-3d.js"></script>
+  <script src="intro/scene-model.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
