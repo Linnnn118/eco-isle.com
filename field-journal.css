@@ -1,0 +1,280 @@
+#open-wildlife {
+  position:absolute;
+  z-index:3;
+  left:max(.85rem,env(safe-area-inset-left));
+  bottom:max(1.1rem,env(safe-area-inset-bottom));
+  width:4.35rem;
+  border:0;
+  border-radius:.45rem;
+  padding:0;
+  background:none;
+  color:#faf0c5;
+  font:inherit;
+  cursor:pointer;
+  transition:transform .2s ease;
+}
+#open-wildlife:hover {transform:translateY(-3px) rotate(-3deg)}
+#open-wildlife:focus-visible {outline:3px solid #f9e6a3;outline-offset:4px}
+.journal-cover {
+  position:relative;
+  display:grid;
+  justify-items:center;
+  align-content:center;
+  gap:.4rem;
+  height:4.55rem;
+  margin:0 .32rem .16rem 0;
+  border:1px solid #b5b48a;
+  border-left:4px solid #213d36;
+  border-radius:3px 7px 7px 3px;
+  background:repeating-linear-gradient(124deg,#ffffff03 0 1px,transparent 1px 4px),linear-gradient(145deg,#476b56,#28493e);
+  box-shadow:3px 2px #f1e4c1,5px 4px #7b775a,6px 6px 12px #142c3290;
+}
+.journal-cover::before {content:'';position:absolute;inset:.27rem;border:1px solid #d9c18e70;border-radius:3px}
+.journal-cover i {
+  position:relative;
+  width:1.25rem;
+  height:1.25rem;
+  border:1px solid #e8cc91;
+  border-radius:50%;
+  background:linear-gradient(135deg,transparent 45%,#efd69d 46% 52%,transparent 53%);
+}
+.journal-cover i::after {
+  content:'';position:absolute;left:.38rem;top:.35rem;width:.4rem;height:.48rem;
+  border-radius:75% 0 75% 0;background:#efd69d;
+}
+.journal-cover b {position:relative;font:700 .64rem/1.1 "Songti SC",SimSun,serif;letter-spacing:.06em}
+#journal-cover-count {
+  display:block;
+  width:max-content;
+  margin:.35rem auto 0;
+  padding:.11rem .45rem;
+  border-radius:1rem;
+  background:#18352ded;
+  color:#f9efcb;
+  font:600 .63rem/1.2 system-ui,sans-serif;
+}
+#open-wildlife.has-new::after {
+  position:absolute;content:'';top:-.15rem;right:0;width:.65rem;height:.65rem;
+  border:2px solid #faf3d5;border-radius:50%;background:#d9884d;box-shadow:0 0 9px #fac588;
+}
+#journal-discovery {
+  position:absolute;z-index:3;left:5.8rem;bottom:4.9rem;
+  display:flex;align-items:center;gap:.8rem;max-width:calc(100vw - 6.5rem);
+  padding:.48rem .6rem .48rem .8rem;border:1px solid #e3d4a5;border-radius:.65rem;
+  background:#fbf5e5;color:#264739;box-shadow:0 6px 18px #1d352b50;
+  animation:journal-appear .24s ease-out;
+}
+#journal-discovery p {display:grid;gap:.12rem;margin:0}
+#journal-discovery p span {font-size:.65rem;color:#6b5535}
+#journal-discovery strong {font-size:.88rem}
+#journal-discovery button {
+  min-height:2.7rem;white-space:nowrap;padding:.3rem .55rem;border:1px solid #a7bda9;border-radius:.45rem;
+  background:#e7eee1;color:#254435;font:inherit;font-size:.73rem;cursor:pointer;
+}
+.journal-sr-only {
+  position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;
+}
+#field-journal {
+  --journal-ink:#243b32;
+  --journal-muted:#52685b;
+  --journal-border:#cad5c5;
+  --journal-paper:#f6f4e8;
+  --journal-green:#355b49;
+  width:min(68rem,calc(100vw - 2rem));
+  height:min(47rem,calc(100dvh - 2rem));
+  max-width:none;max-height:none;
+  margin:auto;padding:0;overflow:hidden;
+  border:1px solid #b8bea7;border-radius:1.05rem;
+  background:var(--journal-paper);
+  color:var(--journal-ink);
+  font:14px/1.45 system-ui,"Microsoft YaHei",sans-serif;
+  box-shadow:0 1.3rem 5rem #152b2b55;
+}
+#field-journal[open] {
+  display:grid;grid-template-rows:auto auto minmax(0,1fr);animation:journal-appear .22s ease-out;
+}
+#field-journal::backdrop {background:#152e2ec4}
+@keyframes journal-appear {from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+#field-journal button {color:inherit;font:inherit;cursor:pointer}
+#field-journal :is(button,a):focus-visible {outline:3px solid #1f6670;outline-offset:2px}
+.journal-heading {
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(7.5rem,17%) auto;
+  align-items:center;gap:clamp(.55rem,2vw,1.5rem);
+  padding:1.15rem clamp(.85rem,3vw,1.7rem) 1rem;
+  background:linear-gradient(103deg,#274c40,#3b6353);
+  color:#f7f2df;
+}
+.journal-heading p {margin:0 0 .28rem;color:#d5e2cc;font-size:.72rem;letter-spacing:.085em}
+.journal-heading h2 {margin:0;font:700 clamp(1.65rem,5vw,2.65rem)/1.14 Georgia,"Songti SC",SimSun,serif;letter-spacing:.08em}
+.journal-overall {display:grid;gap:.42rem;font-size:.76rem}
+.journal-overall strong {font-variant-numeric:tabular-nums}
+#field-journal progress {
+  display:block;width:100%;height:5px;appearance:none;border:0;border-radius:1rem;color:#537e60;background:#dbe4d7;
+}
+#field-journal progress::-webkit-progress-bar {border-radius:1rem;background:inherit}
+#field-journal progress::-webkit-progress-value {border-radius:1rem;background:currentColor}
+#field-journal progress::-moz-progress-bar {border-radius:1rem;background:currentColor}
+#field-journal .journal-overall progress {color:#efd18a;background:#698577}
+#field-journal .journal-close {
+  width:2.75rem;height:2.75rem;
+  border:1px solid #b5c6ad;border-radius:50%;background:#f8f1df;color:#2f5146;font-size:1.55rem;line-height:1;
+}
+#journal-habitats {
+  display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.45rem;
+  padding:.73rem clamp(.85rem,3vw,1.7rem);
+  background:#eaf0e3;border-bottom:1px solid var(--journal-border);
+}
+.journal-habitat {
+  display:grid;gap:.3rem;min-height:3.2rem;
+  padding:.42rem .6rem;text-align:left;background:#f9faf1;border:1px solid #cddbc9;border-radius:.48rem;
+}
+.journal-habitat > span {display:flex;justify-content:space-between;gap:.25rem;align-items:baseline}
+.journal-habitat strong {font-size:.76rem}
+.journal-habitat small {font-size:.65rem;font-variant-numeric:tabular-nums;color:var(--journal-muted)}
+.journal-habitat[aria-pressed=true] {border-color:#5c876f;background:#deeadb;box-shadow:inset 0 -2px #598368}
+.journal-layout {min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(15rem,30%);overflow:hidden}
+.journal-collection {min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr)}
+.journal-toolbar {
+  display:flex;align-items:center;justify-content:space-between;gap:.4rem;
+  padding:.65rem clamp(.85rem,3vw,1.7rem) .45rem;
+  color:var(--journal-muted);font-size:.73rem;
+}
+#journal-states {display:flex;flex-wrap:wrap;gap:.28rem}
+#journal-states button {
+  min-height:2.3rem;padding:.25rem .61rem;
+  background:transparent;border:1px solid transparent;border-radius:1rem;font-size:.75rem;
+}
+#journal-states button[aria-pressed=true] {border-color:#a6bdab;background:#e4eddf;color:#294c3b;font-weight:650}
+.journal-scroll {
+  min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#a7b9aa transparent;
+  padding:.22rem clamp(.85rem,3vw,1.7rem) 1rem;
+}
+#journal-cards {display:grid;grid-template-columns:repeat(auto-fill,minmax(7.15rem,1fr));gap:.6rem}
+#journal-no-results {padding:.65rem 0;color:var(--journal-muted)}
+.journal-card {
+  position:relative;display:block;min-width:0;padding:0;overflow:hidden;text-align:left;
+  border:1px solid #ced8c9;border-radius:.5rem;background:#edf0e8;
+}
+.journal-card[data-found=true] {background:#fcfaf1;border-color:#b2c8ac}
+.journal-card:hover,.journal-habitat:hover {border-color:#5d8064}
+.journal-card[aria-pressed=true] {border-color:#446b55;box-shadow:0 0 0 1px #446b55}
+.journal-art {
+  position:relative;isolation:isolate;display:grid;place-items:center;overflow:hidden;width:100%;
+  aspect-ratio:1.45;background:repeating-linear-gradient(0deg,transparent 0 10px,#5a776813 10px 11px),#dbe3d6;
+}
+.journal-art img {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.journal-card-caption {display:grid;grid-template-columns:minmax(0,1fr) auto;padding:.43rem .5rem;gap:.1rem .25rem}
+.journal-card-caption strong {font-size:.82rem;min-width:0}
+.journal-card-caption small {grid-row:2;font-size:.66rem;color:var(--journal-muted)}
+.journal-recorded {grid-column:2;grid-row:1/3;align-self:center;font-style:normal;color:#387252}
+.journal-new {
+  position:absolute;top:.32rem;right:.32rem;padding:.16rem .35rem;border-radius:.24rem;
+  background:#fff0bb;color:#543e26;font-size:.62rem;font-weight:700;
+}
+.journal-detail {
+  min-width:0;overflow:auto;padding:1.05rem 1rem;
+  background:linear-gradient(140deg,#ecf1e5,#f5f3e5);border-left:1px solid var(--journal-border);
+}
+#journal-detail-art .journal-art {border-radius:.6rem;aspect-ratio:1.35}
+#journal-detail-art img {object-fit:contain;background:#d2dfce}
+.journal-credit {margin:.24rem 0 0;text-align:right;font-size:.62rem;color:var(--journal-muted);overflow-wrap:anywhere}
+.journal-credit a {color:inherit;text-underline-offset:.13em}
+.journal-detail-body {padding:.8rem .15rem .15rem}
+#journal-detail-status {
+  width:max-content;margin:0 0 .5rem;padding:.15rem .48rem;border-radius:1rem;background:#dce6d8;color:#365a47;font-size:.68rem;font-weight:650;
+}
+.journal-detail[data-found=true] #journal-detail-status {background:#d9e9c8;color:#315337}
+#journal-detail-name {margin:0;font:700 clamp(1.3rem,2.6vw,1.85rem)/1.25 Georgia,"Songti SC",SimSun,serif}
+#journal-detail-facts,#journal-detail-facts-after {margin:.85rem 0;font-size:.81rem}
+#journal-detail-facts-after {margin-top:.35rem}
+#journal-detail-facts>dt,#journal-detail-facts-after>dt {font-size:.68rem;color:var(--journal-muted);font-weight:650}
+#journal-detail-facts>dd,#journal-detail-facts-after>dd {margin:.15rem 0 .6rem;overflow-wrap:anywhere;white-space:pre-line}
+#field-journal #journal-read-archive {
+  display:flex;justify-content:space-between;align-items:center;width:100%;min-height:2.8rem;
+  padding:.5rem .7rem;border:1px solid #335946;border-radius:.45rem;background:var(--journal-green);color:#fff9e9;font-size:.8rem;
+  margin-top:.9rem;cursor:pointer;
+}
+#journal-back-to-cards {display:none}
+@media(pointer:coarse){#open-wildlife{bottom:max(9.6rem,calc(7rem + env(safe-area-inset-bottom)))}#journal-discovery{bottom:10rem}}
+@media(max-width:680px){
+  #field-journal {width:calc(100vw - .8rem);height:calc(100dvh - .8rem)}
+  .journal-heading {padding:.7rem .75rem;grid-template-columns:1fr auto auto}
+  .journal-heading p {font-size:.62rem;letter-spacing:0}
+  .journal-overall {font-size:.63rem;min-width:4.8rem}
+  #journal-habitats {padding:.5rem .65rem;grid-template-columns:repeat(5,minmax(max-content,1fr));overflow:auto}
+  .journal-habitat {min-height:2.7rem;padding:.24rem .4rem}
+  .journal-habitat strong {font-size:.67rem}
+  .journal-habitat small {font-size:.59rem}
+  .journal-layout {display:block;overflow-y:auto;scrollbar-width:thin}
+  .journal-collection {display:block}
+  .journal-scroll {overflow:visible}
+  #journal-cards {grid-template-columns:repeat(auto-fill,minmax(5.55rem,1fr));gap:.45rem}
+  .journal-detail {border-left:0;border-top:1px solid var(--journal-border);overflow:visible}
+  #journal-detail-art .journal-art {max-height:14rem}
+  #field-journal #journal-back-to-cards {
+    display:block;margin:0 0 .65rem;padding:.35rem .6rem;min-height:2.45rem;
+    border:1px solid #b3c6b1;border-radius:.45rem;background:#fbfaf0;font-size:.73rem;
+  }
+}
+@media(prefers-reduced-motion:reduce){
+  #field-journal[open],#journal-discovery {animation:none}
+  #open-wildlife {transition:none}
+}
+#field-journal {
+  --journal-paper:#fff5db;--journal-ink:#4b483d;--journal-muted:#6b685b;--journal-border:#d9c6a4;
+  width:min(56rem,calc(100vw - 2rem));height:min(41rem,calc(100dvh - 2rem));
+  border:7px solid #516e59;border-radius:17px 21px 21px 17px;
+  background:#fff5db;box-shadow:0 12px 55px #31423561,0 3px 0 2px #dbc39a;
+}
+#field-journal[open] {grid-template-rows:auto minmax(0,1fr);animation:journal-open-cover .26s ease-out}
+#field-journal::backdrop {background:#192b2945}
+@keyframes journal-open-cover {from{opacity:0;transform:perspective(900px) rotateY(-15deg) scale(.95)}to{opacity:1;transform:none}}
+.journal-heading {background:#fbefd3;color:#445342;padding:.7rem 1rem;border-bottom:1px solid #d7c5a5}
+.journal-heading p {color:#6c6c54}
+.journal-layout {grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)}
+.journal-collection {grid-template-rows:auto auto minmax(0,1fr);background:#fdf5e0}
+#journal-habitats {grid-template-columns:repeat(3,minmax(0,1fr));padding:.58rem .75rem;background:#fdf5e0;border:0}
+.journal-habitat {background:#f8f0db;min-height:2.65rem}
+.journal-detail {background:#fff7e7;border-left:6px double #d7c5a5}
+.journal-card {border-radius:.72rem;background:#eeeede}
+.journal-card[data-found=true] {background:#fffaf0}
+.journal-art {background:radial-gradient(ellipse at 50% 54%,#fff4d5,#e6edd6)}
+.journal-art canvas {display:block;width:min(100%,160px);height:auto}
+#journal-detail-art .journal-art canvas {width:min(100%,245px)}
+.journal-cover {background:linear-gradient(145deg,#69885f,#3a6452);border-radius:4px 10px 10px 4px}
+#open-wildlife:hover .journal-cover {box-shadow:3px 2px #f7e7b9,6px 4px #a38555,8px 7px 13px #172c35a0}
+@media(max-width:680px) {
+  #field-journal {width:calc(100vw - .8rem);height:calc(100dvh - .8rem);border-width:4px}
+  #journal-habitats {display:flex}
+  .journal-habitat {flex:none}
+  .journal-detail {border-left:0}
+}
+@media(prefers-reduced-motion:reduce){#field-journal[open]{animation:none}}
+@media(min-width:681px){#journal-habitats{grid-template-columns:repeat(5,1fr)}.journal-habitat{text-align:center;padding:.25rem}}
+.journal-behaviors {
+  margin:.7rem 0 .2rem; padding:.7rem .75rem;
+  border:1px solid #ddc9a8; border-radius:.55rem;
+  background:linear-gradient(145deg,#fff8e8,#fbf1dc);
+}
+.journal-behaviors h4 {
+  display:flex; align-items:baseline; justify-content:space-between; gap:.5rem;
+  margin:0; color:#4f5b47; font:700 .88rem/1.3 Georgia,"Songti SC",SimSun,serif;
+}
+.journal-behaviors h4 small {color:#8a7654; font:600 .68rem/1.2 system-ui,sans-serif}
+.behavior-list {display:grid; gap:.35rem; margin:.55rem 0 0; padding:0; list-style:none}
+.behavior-item {
+  display:grid; grid-template-columns:1rem minmax(0,1fr); gap:.35rem;
+  padding:.42rem 0 .12rem; border-top:1px dashed #e2d3b8; opacity:.66;
+}
+.behavior-item.observed {opacity:1}
+.behavior-item.current {padding-left:.35rem; border-left:3px solid #b9874d; border-radius:.25rem; background:#fff0cd66}
+.behavior-mark {color:#9d927c; font:700 .78rem/1.45 system-ui,sans-serif; text-align:center}
+.behavior-item.observed .behavior-mark {color:#447656}
+.behavior-item b {color:#3e4a38; font-size:.8rem}
+.behavior-item em {
+  display:inline-block; margin-left:.35rem; padding:.03rem .33rem; vertical-align:.08em;
+  border-radius:1rem; background:#e7c889; color:#5b4427; font:600 .6rem/1.3 system-ui,sans-serif; font-style:normal;
+}
+.behavior-item small {display:block; margin-top:.1rem; color:#8a7a62; font-size:.63rem}
+.behavior-item p {margin:.18rem 0 0; color:#625846; font-size:.71rem; line-height:1.5; white-space:pre-line}
+.behavior-locked {margin:.45rem 0 0; color:#8b7c65; font-size:.72rem; line-height:1.55}

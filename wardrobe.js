@@ -1,0 +1,291 @@
+window.Wardrobe=(()=>{
+  const T=THREE,$=id=>document.getElementById(id),dialog=$('closet');
+  const catalog={
+    coat:['衣服',['field','原野日常',0,'#ebb547'],['lake','湖蓝套装',0,'#5999ad'],['noel','圣诞费尔岛毛衣',8,'#ab3936'],['pleat','松林百褶裙',8,'#446b61'],['berry','山莓围巾',6,'#b85d58'],['fern','林间马甲',8,'#5a8865'],['sail','海盐水手服',10,'#3f5981']],
+    hat:['帽子',['oat','麦穗原色',0,'#d8bf87'],['lichen','苔绿',0,'#819576'],['brick','枫叶红',4,'#ae5345'],['violet','紫藤',4,'#a191bc'],['sea','海岸蓝',4,'#497986']],
+    face:['配饰',['none','不佩戴',0,'#eee6d3'],['round','玳瑁圆镜',5,'#725240'],['sun','琥珀墨镜',8,'#a67b42'],['daisy','小雏菊',3,'#fff4c3'],['twig','新芽',4,'#89ad54']],
+    bag:['背包',['leather','栗色皮包',0,'#ad7550'],['pine','松林背包',5,'#436e59'],['plum','梅子背包',5,'#925667'],['scope','观鸟望远镜',12,'#405662']]
+  };
+  const knits=[['cranberry','莓果红','#ab3936'],['fir','冷杉绿','#2b6356'],['night','暮蓝','#344b79']];
+  const tabs=Object.keys(catalog),list=key=>catalog[key].slice(1);
+  function read(value){
+    const src=value||{},owned=[],look={};
+    for(const k of tabs){
+      for(const [id,,price] of list(k))if(!price||Array.isArray(src.owned)&&src.owned.includes(id))owned.push(id);
+      look[k]=list(k).find(([id])=>id===src.look?.[k]&&owned.includes(id))?.[0]||list(k)[0][0];
+    }
+    look.knitTone=knits.find(x=>x[0]===src.look?.knitTone)?.[0]||"cranberry";
+    if(src.role!==1&&look.coat==='pleat')look.coat='field';
+    return {role:src.role===1?1:0,look,owned,spent:Math.max(0,Math.floor(Number(src.spent)||0))};
+  }
+  let api,models,active,tab='coat',draft,angle=0,loading,place,remember,aim,preview,drag;
+  const stage=new T.Group(),actor=new T.Group(),camera=new T.PerspectiveCamera(34,1,.05,360);
+  const fill=new T.HemisphereLight(0xfff9e9,0xffdfc4,.95);
+  const shade=new T.Mesh(new T.CircleGeometry(.51,40),new T.MeshBasicMaterial({color:0x253b21,transparent:true,opacity:.26,depthWrite:false}));
+  const shadowMap=document.createElement('canvas');shadowMap.width=shadowMap.height=128;
+  const ink=shadowMap.getContext('2d'),gradient=ink.createRadialGradient(64,64,0,64,64,64);
+  gradient.addColorStop(0,'#fff');gradient.addColorStop(.5,'#ffffffac');gradient.addColorStop(1,'#ffffff00');
+  ink.fillStyle=gradient;ink.fillRect(0,0,128,128);
+  shade.material.map=new T.CanvasTexture(shadowMap);shade.material.opacity=.52;
+  const flowers=new T.InstancedMesh(new T.SphereGeometry(1,8,6),new T.MeshStandardMaterial({roughness:.9}),480);
+  flowers.frustumCulled=false;stage.add(flowers);
+  function meadow(heightAt){
+    const o=new T.Object3D();let n=0;
+    function part(x,y,z,a,b,c,tilt,color){
+      o.position.set(x,y,z);o.scale.set(a,b,c);o.rotation.z=tilt;o.updateMatrix();
+      flowers.setMatrixAt(n,o.matrix);flowers.setColorAt(n++,new T.Color(color));
+    }
+    for(let i=0;i<40;i++){
+      const across=(i%2?1:-1)*(.68+(i*1.843%1)*1.42),depth=(i*2.618%1)*3.3-2.18;
+      const x=Math.cos(aim)*across+Math.sin(aim)*depth,z=-Math.sin(aim)*across+Math.cos(aim)*depth;
+      const y=heightAt(place.x+x,place.z+z)-place.y,h=.095+(i*1.373%1)*.19;
+      if(y<-.24||y>.35)continue;
+      part(x,y+h*.46,z,.005,h*.56,.005,0,0x759049);
+      for(const side of [-1,1])part(x+.022*side,y+.05,z,.012,.055,.01,-side*.61,0x8ba253);
+      for(let j=0;j<6;j++){
+        const a=j*Math.PI/3;
+        part(x+.025*Math.cos(a),y+h+.025*Math.sin(a),z,.025,.013,.011,a,i%3?0xfff9db:0xffbf52);
+      }
+      part(x,y+h,z+.01,.017,.017,.015,0xe89929);
+    }
+    flowers.count=n;flowers.instanceMatrix.needsUpdate=true;if(flowers.instanceColor)flowers.instanceColor.needsUpdate=true;
+  }
+  shade.rotation.x=-Math.PI/2;shade.position.y=.014;
+  stage.name='Island observer';stage.add(actor,shade);actor.scale.setScalar(.442);
+  function assemble(root){
+    const extras={};
+    function extra(key){
+      const g=new T.Group();extras[key]=g;
+      return (geo,c,x,y,z,sx=1,sy=1,sz=1)=>{
+        const o=new T.Mesh(geo,new T.MeshStandardMaterial({color:c,roughness:.68}));
+        o.position.set(x,y,z);o.scale.set(sx,sy,sz);g.add(o);return o;
+      };
+    }
+    const oval=new T.SphereGeometry(1,28,18),tube=new T.CylinderGeometry(1,1,1,24);
+    for(const key of ['round','sun']){
+      const add=extra(key);
+      for(const side of [-1,1]){
+        const x=side*.269;
+        add(new T.TorusGeometry(.175,.014,10,44),0x553527,x,2.51,.694).rotation.y=side*.22;
+        add(oval,0x52362c,side*.512,2.55,.382,.019,.018,.352).rotation.y=-side*.37;
+        if(key==='sun')add(oval,0x59483b,x,2.51,.692,.176,.176,.012).rotation.y=side*.22;
+      }
+      add(oval,0x68462d,0,2.54,.737,.109,.017,.015);
+    }
+    let add=extra('daisy');
+    for(let i=0;i<7;i++){
+      const a=2*Math.PI*i/7;
+      add(oval,0xfffae8,.406+.077*Math.sin(a),3.17+.077*Math.cos(a),.636,.042,.07,.031).rotation.z=-a;
+    }
+    add(oval,0xf5a936,.406,3.17,.676,.06,.06,.033);
+    add=extra('twig');
+    add(tube,0x5c883c,0,3.63,0,.016,.23,.016);
+    for(const s of [-1,1])add(oval,0x89b74e,s*.09,3.78,0,.065,.13,.053).rotation.z=-s*.88;
+    add=extra('berry');
+    for(let i=0;i<3;i++){
+      const ring=add(new T.TorusGeometry(.329+.009*i,.064,14,64),[0x932938,0xac3940,0xc44f4a][i],0,1.89+i*.068,0,1,.86,.9);
+      ring.rotation.set(Math.PI/2,.08-i*.06,.07);
+    }
+    for(const sign of [-1,1]){
+      const length=sign<0?.32:.46;
+      const path=new T.CatmullRomCurve3([[.11,1.96,.29],[.14,1.83,.394],[.14+sign*.066,1.74,.409],[.17+sign*.104,1.95-length,.44]].map(v=>new T.Vector3(...v)));
+      const ribbon=new T.TubeGeometry(path,28,.083,16,false),pos=ribbon.attributes.position;
+      for(let i=0;i<pos.count;i++){
+        const z=path.getPointAt(Math.floor(i/17)/28).z;
+        pos.setZ(i,z+(pos.getZ(i)-z)*.36);
+      }
+      ribbon.computeVertexNormals();add(ribbon,sign<0?0xad3342:0xc04549,0,0,0);
+      const end=path.getPoint(1);
+      for(let j=-3;j<=3;j++)add(tube,0xe4a174,end.x+j*.021,end.y-.023,end.z,.008,.066,.009);
+      add(oval,0xffcf91,end.x,end.y+.031,end.z,.08,.011,.033);
+    }
+    extra('noel');extra('pleat');
+    extra('fern'); // Integrated into the skinned coat.
+    add=extra('sail');
+    for(const s of [-1,1])add(oval,0xffefd6,s*.144,1.792,.312,.056,.239,.036).rotation.z=-s*.7;
+    add(oval,0xb54739,0,1.627,.361,.069,.071,.045);
+    add=extra('scope');
+    for(const s of [-1,1]){
+      const strap=new T.CatmullRomCurve3([[.11,1.57,.422],[.18,1.74,.402],[.22,1.94,.333],[.18,2.09,-.035]].map(([x,y,z])=>new T.Vector3(s*x,y,z)));
+      add(new T.TubeGeometry(strap,16,.017,7,false),0x493529,0,0,0);
+      const x=s*.115;
+      for(const [y,r,h,c] of [[1.47,.096,.235,0x28484a],[1.605,.071,.083,0x172d32],[1.647,.082,.029,0x293535],[1.389,.103,.023,0xc29551],[1.347,.108,.056,0x203236],[1.318,.084,.012,0x48878b]]){
+        const piece=add(tube,c,x,y,.422,r,h,r);
+        if(y<1.32){piece.material.metalness=.44;piece.material.roughness=.15}
+      }
+      for(let i=0;i<4;i++)add(tube,0x163534,x,1.5+i*.014,.422,.099,.006,.099);
+      add(oval,0xa5d6cf,x-.027,1.309,.449,.022,.004,.012);
+    }
+    add(oval,0x263d3c,0,1.48,.42,.115,.058,.062);
+    add(tube,0xb8894b,0,1.54,.426,.033,.071,.033);
+    return IslandRig.build(root,extras);
+  }
+  async function load(){
+    if(!window.hi3dModels)await new Promise((resolve,reject)=>{
+      const script=document.createElement('script');script.src='assets/hi3d-models.js';
+      script.onload=resolve;script.onerror=reject;document.head.append(script);
+    });
+    const all=await Promise.all(window.hi3dModels.map(async encoded=>{
+      const bytes=Uint8Array.from(atob(encoded),x=>x.charCodeAt(0));
+      const data=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+      return new Promise((ok,bad)=>new GLTFLoader().parse(data,'',g=>{try{ok(assemble(g.scene.children[0]))}catch(err){bad(err)}},bad));
+    }));
+    models=all;
+    apply(dialog.open?draft:api.state.wardrobe);
+    if(dialog.open)render();
+  }
+  function apply(outfit){
+    if(!models)return;
+    const {role,look}=outfit;
+    active=models[role];actor.clear();actor.add(active.root);
+    const pigment=k=>k==="coat"&&look.coat==="noel"?knits.find(x=>x[0]===look.knitTone)[2]:list(k).find(x=>x[0]===look[k])[3];
+    active.dress(look,pigment);
+    for(const [id,g] of Object.entries(active.extras))g.visible=Object.values(look).includes(id)||(id==="pleat"&&role===1&&look.coat==="noel");
+  }
+  function position(){
+    const {x,z,rotation,cell,size,cellCenter,heightAt,openGround}=api.world.wardrobeSite();
+    place=null;
+    const target={x:x+Math.sin(rotation+.78)*7,z:z+Math.cos(rotation+.78)*7};
+    let best=Infinity;
+    for(let r=0;r<22&&r<best;r++)for(let i=-r;i<=r;i++)for(let j=-r;j<=r;j++){
+      if(Math.max(Math.abs(i),Math.abs(j))!==r)continue;
+      const u=Math.floor(target.x/cell+size/2)+i,v=Math.floor(target.z/cell+size/2)+j;
+      if(!openGround(u,v))continue;
+      const p=cellCenter(u,v),h=heightAt(p.x,p.z);
+      const direction=Math.atan2(p.x-x,p.z-z)-.68;
+      let blocked=0;
+      for(let l=1;l<=5;l++){
+        const a=Math.floor((p.x+Math.sin(direction)*l)/cell+size/2),b=Math.floor((p.z+Math.cos(direction)*l)/cell+size/2);
+        if(!openGround(a,b))blocked++;
+      }
+      const score=Math.abs(h-.3)+Math.hypot(i,j)+blocked*7;
+      if(score<best){best=score;place={...p,y:h}}
+    }
+    if(!place)place={...target,y:heightAt(target.x,target.z)};
+    aim=Math.atan2(place.x-x,place.z-z)-.68;
+    meadow(heightAt);
+    stage.position.set(place.x,place.y+.012,place.z);
+  }
+  let heading=0,lastPoseTime=0;
+  function frame(t,walking,indoors){
+    if(!api||!models)return;
+    if(remember!==api.state.wardrobe){remember=api.state.wardrobe;apply(dialog.open?draft:remember);position()}
+    const show=dialog.open;
+    if(show&&drag===null&&Math.abs(angle)>Math.PI*4)angle%=Math.PI*2;
+    flowers.visible=show;
+    const firstPerson=walking&&!api.world.following;
+    actor.visible=show||!firstPerson;
+    stage.visible=show||(!indoors&&!firstPerson);
+    if(!stage.visible){prev=null;return}
+    const point=show?place:walking?api.world.player:parked||place;
+    const h=api.world.getSceneRefs().heightAt(point.x,point.z);
+    stage.position.set(point.x,h+.012,point.z);
+    // Start after terrain regeneration and never skip a complete gesture on a slow frame.
+    const now=performance.now();
+    if(!show&&walking&&workTime<1)workTime+=Math.min(70,now-since)/1850;
+    since=now;
+    const workU=show?1:workTime;
+    const facing=show?aim+angle:point.yaw==null?aim:point.yaw+Math.PI;
+    // Turn a little while working so the hands and tool read from the usual
+    // over-the-shoulder camera, then settle back to the player's heading.
+    const step=walking&&!show&&prev?Math.hypot(point.x-prev.x,point.z-prev.z):0;
+    const dt=Math.min(.1,Math.max(0,t-lastPoseTime));lastPoseTime=t;
+    if(!walking||show||!prev)heading=facing;
+    else if(step>.00001||workU<1){
+      const target=step>.00001?Math.atan2(point.x-prev.x,point.z-prev.z):facing;
+      const delta=target-heading;
+      heading+=T.MathUtils.clamp(Math.atan2(Math.sin(delta),Math.cos(delta)),-10*dt,10*dt);
+    }
+    actor.rotation.y=heading+(show||workU<0||workU>=1?0:-.28*Math.sin(Math.PI*workU));
+    prev=walking&&!show?point:null;
+    active.pose(t,step,workU,job,show);
+    if(!show)return;
+    const w=innerWidth,hg=innerHeight,box=preview.getBoundingClientRect();
+
+    const d=Math.max(3.98*hg/Math.max(1,box.height),3.2*hg/Math.max(1,box.width));
+    camera.position.set(place.x+Math.sin(aim)*d,h+1.53,place.z+Math.cos(aim)*d);
+    camera.lookAt(place.x,h+.87,place.z);
+    camera.setViewOffset(w,hg,w/2-box.x-box.width/2,hg/2-box.y-box.height/2,w,hg);
+    return camera;
+  }
+  function options(el,rows,selected,onpick){
+    el.replaceChildren(...rows.map(([id,label,extra,color])=>{
+      const b=document.createElement('button');b.type='button';b.setAttribute('aria-pressed',id===selected);
+      if(color){const chip=document.createElement('i');chip.style.background=color;b.append(chip)}
+      b.append(label);
+      if(extra){const small=document.createElement('small');small.textContent=extra;b.append(small)}
+      b.onclick=()=>onpick(id);return b;
+    }));
+  }
+  function bill(){
+    return tabs.flatMap(k=>list(k).filter(([id])=>draft.look[k]===id&&!api.state.wardrobe.owned.includes(id)));
+  }
+  function render(){
+    const wallet=api.wallet(),owned=api.state.wardrobe.owned;
+    $('dress-wallet').textContent=wallet;
+    options($('dress-roles'),[[0,'男生'],[1,'女生']],draft.role,i=>{draft.role=i;if(!i&&draft.look.coat==="pleat")draft.look.coat="field";apply(draft);render()});
+    options($('dress-tabs'),tabs.map(k=>[k,catalog[k][0]]),tab,k=>{tab=k;render()});
+    const families={coat:[['原野套装','field','lake'],['费尔岛毛衣','noel']],hat:[['探险帽','oat','lichen','brick','violet']],bag:[['皮背包','leather','pine','plum']]}[tab]||[];
+    const styles=list(tab).filter(([id])=>id!=='pleat'||draft.role===1).filter(([id])=>!families.some(f=>f.slice(2).includes(id)));
+    const group=families.find(f=>f.includes(draft.look[tab]));
+    const choose=id=>{
+      draft.look[tab]=id;angle=tab==='bag'&&id!=='scope'?Math.PI-.28:.16;
+      apply(draft);render();
+    };
+    options($('dress-items'),styles.map(([id,name,cost,c])=>{
+      const family=families.find(f=>f[1]===id);
+      return [id,family?.[0]||name,owned.includes(id)?'已拥有':cost+' 生机值',c];
+    }),group?.[1]||draft.look[tab],choose);
+    const colors=$('dress-colors');
+    colors.hidden=!group;
+    if(group){
+      const sweater=group[1]==='noel';
+      const samples=sweater?knits:group.slice(1).map(id=>{
+        const [,name,cost,c]=list(tab).find(row=>row[0]===id);
+        return [id,name+(owned.includes(id)?'':' · '+cost),c];
+      });
+      options(colors,samples.map(([id,name,c])=>[id,name,'',c]),sweater?draft.look.knitTone:draft.look[tab],id=>{
+        if(!sweater)return choose(id);
+        draft.look.knitTone=id;apply(draft);render();
+      });
+    }
+    const items=bill(),sum=items.reduce((n,x)=>n+x[2],0);
+    $('dress-tip').textContent=!models?'正在准备角色…':sum?items.map(x=>x[1]).join('、')+(sum>wallet?' · 还差 '+(sum-wallet)+' 生机值':''):'试穿免费，关闭可取消更改';
+    $('dress-save').disabled=!models||sum>wallet;
+    $('dress-save').textContent=sum?'购买并穿上 · '+sum+' 生机值':'保存装扮';
+  }
+  function open(){
+    if(dialog.open)return;
+    if(api.world.indoors)return api.toast('走出木屋就可以换装了');
+    draft=read(api.state.wardrobe);angle=.12;tab='coat';
+    position();apply(draft);render();dialog.showModal();fill.visible=true;
+    loading?.catch(()=>{$('dress-tip').textContent='角色载入失败，请刷新页面'});
+  }
+  function init(config){
+    api=config;preview=$('fitting');
+    const scene=api.world.getSceneRefs().scene;
+    scene.add(stage,fill);stage.visible=fill.visible=false;
+    loading=load();loading.catch(console.error);
+    $('dress-btn').onclick=open;
+    $('dress-close').onclick=()=>dialog.close();
+    dialog.onclose=()=>{fill.visible=false;apply(api.state.wardrobe);drag=null};
+    $('dress-save').onclick=()=>{
+      const before=api.state.wardrobe,items=bill(),cost=items.reduce((n,x)=>n+x[2],0);
+      if(!models||cost>api.wallet())return render();
+      api.state.wardrobe=read({...draft,owned:before.owned.concat(items.map(x=>x[0])),spent:before.spent+cost});
+      if(!api.save()){api.state.wardrobe=before;$('dress-tip').textContent='保存失败，未扣除生机值。请刷新后再试。';return}
+      api.update();window.islandSound(cost?'buy':'paper');dialog.close();api.toast('已换好装扮');
+    };
+    preview.onpointerdown=e=>{drag={x:e.clientX,angle};preview.setPointerCapture(e.pointerId)};
+    preview.onpointermove=e=>{if(drag)angle=drag.angle+(e.clientX-drag.x)*.014};
+    preview.onpointerup=e=>{if(drag&&Math.abs(e.clientX-drag.x)<4)angle=0;drag=null};
+    preview.onlostpointercapture=()=>drag=null;
+  }
+  let parked,prev,since=-Infinity,workTime=1,job;
+  function stand(){
+    if(!place)position();
+    return parked?{...parked}:{x:place.x,z:place.z,yaw:aim-Math.PI};
+  }
+  function work(kind){if(api.world.following){since=performance.now();workTime=0;job=kind}}
+  return {init,read,open,frame,stand,work,park(p){parked=p;prev=null;workTime=1;since=-Infinity}};
+})();
