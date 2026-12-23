@@ -102,7 +102,7 @@
   // land/water pair. Never treat the last animated pose as the bind pose.
   const snakeRest=new WeakMap();
   function snakeAnimation(model,item,{ground,waterDistance,creek}){
-    const ringCount=item.id==='SHW034'?144:64,radialCount=item.id==='SHW034'?16:12;
+    const ringCount=item.id==='SHW034'?144:80,radialCount=16;
     const geo=model.geometry;
     const {position,normal:normals}=geo.attributes;
     if(!snakeRest.has(geo)){

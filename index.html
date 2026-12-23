@@ -46,7 +46,7 @@
     <header id="island-head" class="island-head ui-card">
       <div id="map-frame" hidden><canvas id="mini" width="360" height="360" title="点击返回「俯瞰全岛」"></canvas></div>
       <span hidden id="size-label"></span><span hidden id="guest-count"></span>
-      <div class="map-tools"><button id="view-btn">第一人称</button><button id="follow-btn" type="button" aria-pressed="false" title="跟随角色行走和建造">第三人称</button><button id="empty-hand" title="空手 · Esc">空手</button></div>
+      <div class="map-tools"><button id="view-btn" hidden>俯视</button><button id="follow-btn" type="button" aria-pressed="false" title="走动与收集动物">第三人称</button><button id="photo-btn">合照</button></div>
       <div class="visit-inbox">
         <button id="visit-button" aria-label="动物来访信箱" aria-expanded="false" aria-controls="visit-mail">✉<i id="visit-dot" hidden></i></button>
         <strong id="visit-time"></strong>
@@ -68,7 +68,7 @@
       </section>
       <aside id="first-tasks" hidden aria-label="上岛任务">
         <div><strong>上岛任务</strong><span id="task-count"></span></div>
-        <progress id="task-meter" max="6" value="0"></progress>
+        <progress id="task-meter" max="1" value="0"></progress>
         <small id="task-unlock"></small><h3 id="task-title"></h3><p id="task-tip" aria-live="polite"></p>
         <button id="task-action"></button><button id="tour-start">新手教程</button>
       </aside>
@@ -78,7 +78,7 @@
     <section id="island-tour" hidden aria-label="Lyra 的新手教程">
       <small id="tour-index"></small><strong id="tour-title"></strong>
       <p id="tour-tip" aria-live="polite"></p>
-      <button id="tour-end">跳过</button><button id="tour-back">上一步</button><button id="tour-next">下一步</button>
+      <button id="tour-end">跳过教程</button><button id="tour-back">上一步</button><button id="tour-next">下一步</button>
     </section>
     <div id="toast" class="toast" role="status" hidden></div>
 
@@ -90,6 +90,8 @@
         <button id="eco-btn" type="button" title="生机值" aria-label="生机值"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21v-7"/><path d="M12 14c0-4-2-7-7-8 .5 4 3 7 7 8Z"/><path d="M12 12c0-3 2-6 6-7 0 4-2 6-6 7Z"/></svg><b id="eco-value" aria-live="polite">0</b></button>
         <span id="eco-gain" class="eco-gain" aria-hidden="true"></span>
         <button id="dress-btn" type="button" title="我的装扮" aria-label="我的装扮" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 3 6 1 11l5 2v8h12v-8l5-2-2-5-5-2a4 4 0 0 1-8 0Z"/></svg><span>装扮</span></button>
+        <button id="mute-btn" title="背景音乐">♫</button>
+        <button id="library-btn" title="材料库" aria-label="材料库"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 10v11h18V10M2 9l2-6h16l2 6q-2 5-5 1-3 4-5 0-3 4-5 0-3 4-5-1ZM9 21v-6h6v6"/></svg></button>
         <button id="basket-btn" title="材料筐" aria-label="材料筐" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M2 10H22L19 20H5ZM7 10L11 3M17 10L13 3M9 13V17M15 13V17"/></svg></button>
       </div>
     </div>
@@ -129,9 +131,9 @@
     <h2>给小动物安一个家</h2>
     <p id="welcome-project" class="welcome-project"></p>
     <p>我是 Lyra。我们先给中华蟾蜍挖个浅塘：搭好住处，等来访信，找到发光的动物点一下，就能把它收进手记。</p>
-    <ol id="welcome-steps"><li>打开右上角的材料筐，选「水陆」里的淡水，在空草地上挖出一小片浅塘。</li><li>岸边留些草地，中华蟾蜍说不定会喜欢。点 Lyra 头像问她下一步，或者看看手记里每个小动物喜欢什么。</li><li>按 Esc 空手拖动小岛，滚轮拉近。左上角切换视角，空手双击陆地自动引路，点击小地图返回「俯瞰全岛」，用 WASD 走近发光的动物；第一人称也能用滚轮缩放。</li><li>动物收入手记后会带来生机值，材料库可用生机值购买更多材料。</li></ol>
+    <ol id="welcome-steps"><li>打开右上角的材料筐，选「水陆」里的淡水，在空草地上挖出一小片浅塘。</li><li>岸边留些草地，中华蟾蜍说不定会喜欢。点 Lyra 头像问她下一步，或者看看手记里每个小动物喜欢什么。</li><li>俯视建造，再点材料放下。拖动转向，滚轮缩放。第三人称双击引路，WASD 行走，点击发光动物收集礼物。</li><li>动物收入手记后会带来生机值，材料库可用生机值购买更多材料。</li></ol>
     <p class="welcome-hotkeys"><kbd>P</kbd> 暂停与存档 · <kbd>Ctrl</kbd>+<kbd>S</kbd> 快速存档 · <kbd>Esc</kbd> 放下材料</p>
-    <button id="start-build">跟 Lyra 学建造</button></dialog>
+    <button id="skip-intro">跳过教程</button><button id="start-build">跟 Lyra 学建造</button></dialog>
     <aside hidden id="materials" class="materials ui-card" aria-label="材料筐">
       <div class="panel-title">材料筐</div>
       <div id="rack-tabs" class="rack-tabs" role="tablist" aria-label="材料分类">
@@ -154,7 +156,7 @@
       <div class="rack-actions">
         <button id="clear-btn" type="button" class="mini-btn">收回</button>
         <button id="undo-btn" type="button" class="mini-btn" disabled>撤销</button>
-        <button id="library-btn" type="button" class="mini-btn" title="查看全部材料的功能和用途">材料库</button>
+        
       </div>
     </aside>
 
@@ -223,11 +225,11 @@
     </div>
     <header class="journal-heading">
       <div>
-        <p>Lyra 的群岛 · 野外观察手册</p>
-        <h2 id="journal-title">岛屿拾迹</h2>
+        <canvas id="player-face" width="128" height="128" aria-label="我的头像"></canvas>
+        <div class="gift-box"><strong id="journal-title">我的礼物</strong><div id="gift-icons"></div></div>
       </div>
       <div class="journal-overall">
-        <span>已记录 <strong id="journal-total"></strong></span>
+        <span>收集进度 <strong id="journal-total"></strong><b id="journal-percent"></b></span>
         <progress id="journal-progress" aria-label="群岛记录进度"></progress>
       </div>
       <form method="dialog"><button class="journal-close" type="submit" aria-label="合上手册" autofocus>×</button></form>
@@ -513,7 +515,7 @@
     <div id="fitting"><div class="spin-note">拖动旋转 · 轻点回正</div></div>
     <section id="outfits">
       <header><h2>我的装扮</h2><button id="dress-close" aria-label="关闭">×</button></header>
-      <div class="dress-row"><span>我的生机值</span><b id="dress-wallet"></b></div>
+      <div class="dress-row"><span>动物礼物</span><b id="dress-wallet"></b></div>
       <div id="dress-roles"></div><nav id="dress-tabs"></nav>
       <div id="dress-items"></div><div id="dress-colors" aria-label="配色" hidden></div>
       <footer><div id="dress-tip" role="status"></div><button id="dress-save"></button></footer>
@@ -523,6 +525,13 @@
   <script src="island-rig.js"></script><script src="wardrobe.js"></script>
   <script src="sounds.js"></script>
   <script src="music.js"></script>
+  <link rel="stylesheet" href="extras.css">
+  <dialog id="lyra-help"><form method="dialog"><button style="float:right">关闭</button></form>
+    <h2>Lyra 的上岛指南</h2><p id="gift-news"></p>
+    <label>底部提示　<select id="advice"><option value="detailed">详细讲解</option><option value="short">简短提醒</option><option value="quiet">不提示</option></select></label>
+    <div class="hint-options"><label>提示强度　<select id="help-hint"><option value="direction">方向</option><option value="vague">多说一点</option></select></label><label><input id="help-news" type="checkbox"> 收录成功提醒</label></div><ol id="directions"></ol><button id="ask-now">查看当前建议</button><p id="suggestion"></p>
+  </dialog>
+  <div id="photo-bar" hidden><span>点地面取景 · 拖动旋转 · 滚轮变焦</span><button id="selfie">对准我</button><select id="stance"><option value="idle">自然站立</option><option value="wave">挥手</option><option value="bend">俯身</option><option value="dig">挥锹定格</option></select><button id="turn">转身</button><button id="snap">拍照</button><button id="done">退出</button></div>
   <script src="app.js"></script>
 </body>
 </html>

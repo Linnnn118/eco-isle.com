@@ -99,7 +99,7 @@
   let resizeObserver = null;
   let walking = false, roomReturn=null;
   // QA / photo-mode freeze. The render loop keeps drawing; simulation time stops.
-  let paused = false;
+  let portraitModel=null, paused = false;
   let focusSaved = null, activeFocus = null;
   function enterRoom(onFoot=false){
     if(!cabinModel || roomReturn) return;
@@ -131,7 +131,7 @@
     }
     window.dispatchEvent(new CustomEvent('cabin-crossing',{detail:false}));
     if(!onFoot&&!old.walking)toggleWalking(false);
-    else{camera.fov=62;camera.updateProjectionMatrix();updateWalkCamera()}
+    else follow(true);
 
   }
   function hitsShelf(x,y){
@@ -3892,6 +3892,7 @@
     camera.lookAt(orbit.target);
   }
 
+  let fitDistance=100;
   function fitCameraSize(size, resetOrientation = true) {
     if (!camera || !size) return;
     const width = size * CELL;
@@ -3900,7 +3901,7 @@
     const hFov = 2 * Math.atan(Math.tan(T.MathUtils.degToRad(FOV / 2)) * aspect);
     const verticalNeeded = width * .86;
     const d = Math.max(targetWidth / (2 * Math.tan(hFov / 2)), verticalNeeded / (2 * Math.tan(T.MathUtils.degToRad(FOV / 2))) * 1.18);
-    orbit.distance = d;
+    orbit.distance = fitDistance = d;
     if (!orbit.target) orbit.target = new T.Vector3(0, .4, 0);
     if (resetOrientation) {
       orbit.yaw = 0;
@@ -3916,14 +3917,14 @@
   function rotate(dx, dy) {
     if (!orbit) return;
     orbit.yaw -= dx * .0042;
-    if (!topView) orbit.polar = T.MathUtils.clamp(orbit.polar - dy * .005, .04, 1.49);
+    if(!topView) orbit.polar=T.MathUtils.clamp(orbit.polar-dy*.005,.04,.85);
     applyCamera();
   }
 
   function zoom(delta) {
     if (!orbit) return;
     const factor = Math.exp(Math.max(-1, Math.min(1, delta / 110)) * .235);
-    orbit.distance = T.MathUtils.clamp(orbit.distance * factor, worldWidth * .17, worldWidth * 2.4);
+    orbit.distance=T.MathUtils.clamp(orbit.distance*factor,Math.max(12,fitDistance*.24),fitDistance*1.08);
     applyCamera();
   }
 
@@ -3931,7 +3932,7 @@
   // only the visible field of view changes.
   function walkZoom(delta) {
     if (!walking || !camera) return;
-    if(following&&!roomReturn){boom=T.MathUtils.clamp(boom+Math.sign(delta),0,6);updateWalkCamera();return}
+    if(following&&!roomReturn){boom=T.MathUtils.clamp(boom+Math.sign(delta),-1,3);updateWalkCamera();return}
     const factor = Math.exp(T.MathUtils.clamp(delta / 110, -1, 1) * .19);
     const fov = T.MathUtils.clamp(camera.fov * factor, 32, 80);
     if (Math.abs(fov - camera.fov) < .01) return;
@@ -4229,6 +4230,7 @@
   }
 
   function updateWalkCamera() {
+    if(walking&&!following&&!roomReturn)return applyCamera();
     if (!walking) return;
     camera.rotation.order = 'YXZ';
     let eyeY=heightAt(walk.x,walk.z)+walk.eye;
@@ -4240,22 +4242,18 @@
     }
     camera.position.set(walk.x,eyeY,walk.z);
     camera.rotation.set(walk.pitch, walk.yaw, 0, 'YXZ');
-    if(following&&!roomReturn){
-      // Fixed construction height. Zoom out towards an island overview without rotating the horizon.
-      const q=boom/6, blend=q*q*(3-2*q);
-      const fit=currentSize*CELL*.56*Math.SQRT2/Math.tan(camera.fov*Math.PI/360)/Math.min(1,camera.aspect);
-      const h=8*Math.pow(Math.max(1,fit/8),q);
-      const yaw=walk.yaw,back=9.4*(1-blend);
-      camera.position.set(walk.x*(1-blend)+Math.sin(yaw)*back,heightAt(walk.x,walk.z)+h,walk.z*(1-blend)+Math.cos(yaw)*back);
-      camera.rotation.set(T.MathUtils.lerp(-.54,-Math.PI/2,blend),yaw,0,'YXZ');
-
+    if(following||roomReturn){
+      const back=roomReturn?1.15:4.6+boom*.85,yaw=walk.yaw;
+      const pitch=T.MathUtils.clamp(walk.pitch,-.54,-.27);
+      camera.position.set(walk.x+Math.sin(yaw)*back,(roomReturn?eyeY-.3:heightAt(walk.x,walk.z)+1.05)-back*Math.tan(pitch),walk.z+Math.cos(yaw)*back);
+      camera.rotation.set(pitch,yaw,0,'YXZ');
     }
   }
 
   let route=[],lastFoot=null,stride=0,following=false,boom=0;
   function follow(value){
     following=!!value;
-    if(following){boom=0;walk.pitch=-.605;}
+    if(following){boom=0;walk.pitch=-.34;}
     else if(!roomReturn)walk.pitch=-.13;
     camera.fov=following?58:62;camera.updateProjectionMatrix();
     if(walking)updateWalkCamera();
@@ -4356,9 +4354,10 @@
   }
 
   function walkLook(dx, dy) {
-    if (!walking||route.length||(following&&boom===6)) return;
+    if (!walking)return;
+    if(route.length)cancelGuide();
     walk.yaw -= dx * .0042;
-    walk.pitch = T.MathUtils.clamp(walk.pitch - dy * .0042, -1.51, 1.51);
+    walk.pitch=T.MathUtils.clamp(walk.pitch-dy*.0042,-.54,-.27);
     updateWalkCamera();camera.updateMatrixWorld();
   }
 
@@ -4376,7 +4375,7 @@
     if(forward||side||roomReturn)cancelGuide();
     if(route.length){
       const point=route[route.length-1], x=point.x-walk.x,z=point.z-walk.z;
-      const d=Math.hypot(x,z), step=Math.min(dt*3.45,d);
+      const d=Math.hypot(x,z), step=Math.min(dt*4.5,d);
       if(d>.001){
         const goal=route[0],dx=walk.x-goal.x,dz=walk.z-goal.z;
         if(Math.hypot(dx,dz)>.15){
@@ -4810,7 +4809,7 @@
       orbit.distance = saved.orbit.distance; orbit.target.copy(saved.orbit.target);
     }
     if (camera) { camera.fov = saved.fov; camera.updateProjectionMatrix(); }
-    if (walking) updateWalkCamera(); else applyCamera();
+    if (walking) follow(true); else applyCamera();
     focusSaved = null; activeFocus = null;
     return true;
   }
@@ -4950,10 +4949,13 @@
     lantern.position.copy(camera.position);
     lantern.intensity=walking&&!roomReturn?darkness*3.7:0;
     if (terrainMesh && currentSize && !walking) updateMarker();
-    const exhibit=animals.get(visitorId);
+    const exhibit=portraitModel||animals.get(visitorId);
     const isolate=exhibit?.visible&&exhibit.userData.showStart!==undefined;
     if(isolate)exhibit.visible=false;
-    try{renderer.render(scene,window.Wardrobe?.frame(elapsed,walking,roomReturn)||camera)}
+    try{
+      window.Wardrobe?.frame(elapsed,walking,roomReturn);
+      renderer.render(scene,camera);
+    }
     finally{if(isolate)exhibit.visible=true}
   }
 
@@ -5042,7 +5044,7 @@
         const orientation=new T.Quaternion(), axis=new T.Vector3(), size=new T.Vector3();
         const started=performance.now(), cycleMs=5200;
         const data=model.userData;
-        data.showStart=elapsed;
+        portraitModel=model;data.showStart=elapsed;
         let frameId,last=-Infinity,radius=0;
         function draw(now){
           const progress=reduced?3:Math.min(3,(now-started)/cycleMs);
@@ -5091,7 +5093,7 @@
         draw(started);
         return {x,y,stop(){
           cancelAnimationFrame(frameId);
-          delete data.showStart;delete data.showPhase;
+          portraitModel=null;delete data.showStart;delete data.showPhase;
           if(data.glance!==undefined)model.morphTargetInfluences[data.glance]=0;
           stage.children.pop();portraitRenderer.renderLists.dispose();
         }};
@@ -5118,7 +5120,7 @@
         return guest?.visible&&!roomReturn?guest.position:null;
       },
       observe(id){
-        cancelGuide();follow(false);
+        cancelGuide();
         const m=animals.get(id);
         // Leaving the cabin restores visibility on the next animation frame.
         if(!m||roomReturn||m.userData.noWall||m.userData.mode==='away')return false;
@@ -5145,14 +5147,8 @@
         }
         if(!walking)toggleWalking(true,stand);
         walk.x=stand.x;walk.z=stand.z;walk.keys.clear();
-        camera.fov=32;
-        camera.updateProjectionMatrix();
-        updateWalkCamera();
-        const eyeY=camera.position.y;
-        const dx=center.x-walk.x,dz=center.z-walk.z;
-        walk.yaw=Math.atan2(-dx,-dz);
-        walk.pitch=Math.atan2(center.y-eyeY,Math.max(.2,Math.hypot(dx,dz)));
-        updateWalkCamera();return true;
+        walk.yaw=Math.atan2(walk.x-center.x,walk.z-center.z);
+        follow(true);return true;
       },
       sightings,weathersFor,currentBehavior,canWalk:walkableCell,
       get player(){return {x:walk.x,z:walk.z,yaw:walk.yaw}},
@@ -5161,7 +5157,7 @@
       markBehaviorTarget, clearBehaviorTarget,
       teleport(x,y){
         const point=cellCenter(x,y);
-        if(!walking)toggleWalking(true,point);
+        if(!walking){toggleWalking(true,point);follow(true)}
         walk.x=point.x;walk.z=point.z;walk.keys.clear();updateWalkCamera();
       },
       openDoor(){if(cabinModel)cabinModel.open=true},enterRoom,exitRoom,hitsShelf,hitsWallMap,get indoors(){return !!roomReturn},setBrush, pickCell, pickCabin, pickLyra, pickAnimal,
@@ -5186,3 +5182,4 @@
 
   window.World3D = { init };
 })();
+

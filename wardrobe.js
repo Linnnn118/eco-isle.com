@@ -172,14 +172,14 @@ window.Wardrobe=(()=>{
     if(remember!==api.state.wardrobe){remember=api.state.wardrobe;apply(dialog.open?draft:remember);position()}
     const show=dialog.open;
     if(show&&drag===null&&Math.abs(angle)>Math.PI*4)angle%=Math.PI*2;
-    flowers.visible=show;
-    const firstPerson=walking&&!api.world.following;
+    flowers.visible=false;
+    const firstPerson=false;
     actor.visible=show||!firstPerson;
-    stage.visible=show||(!indoors&&!firstPerson);
+    stage.visible=true;
     if(!stage.visible){prev=null;return}
     const point=show?place:walking?api.world.player:parked||place;
     const h=api.world.getSceneRefs().heightAt(point.x,point.z);
-    stage.position.set(point.x,h+.012,point.z);
+    stage.position.set(point.x,(indoors?api.world.getSceneRefs().camera.position.y-1.1:h)+.012,point.z);
     // Start after terrain regeneration and never skip a complete gesture on a slow frame.
     const now=performance.now();
     if(!show&&walking&&workTime<1)workTime+=Math.min(70,now-since)/1850;
@@ -198,15 +198,25 @@ window.Wardrobe=(()=>{
     }
     actor.rotation.y=heading+(show||workU<0||workU>=1?0:-.28*Math.sin(Math.PI*workU));
     prev=walking&&!show?point:null;
-    active.pose(t,step,workU,job,show);
+    if(window.photoPose)actor.rotation.y+=window.photoPose.turn;
+    if(window.photoPose?.pose==='dig')active.pose(0,0,.42,'clear',false);
+    else active.pose(t,step,workU,job,show);
     if(!show)return;
-    const w=innerWidth,hg=innerHeight,box=preview.getBoundingClientRect();
-
-    const d=Math.max(3.98*hg/Math.max(1,box.height),3.2*hg/Math.max(1,box.width));
+    const w=preview.clientWidth,hg=preview.clientHeight;
+    if(!w||!hg)return;
+    if(!paperRenderer){
+      paperRenderer=new T.WebGLRenderer({alpha:true,antialias:true});
+      paperRenderer.setPixelRatio(Math.min(devicePixelRatio,2));
+      preview.prepend(paperRenderer.domElement);
+    }
+    if(camera.aspect!==w/hg||paperRenderer.domElement.clientWidth!==w||lastHeight!==hg){
+      paperRenderer.setSize(w,hg,false);lastHeight=hg;
+      camera.aspect=w/hg;camera.updateProjectionMatrix();
+    }
+    const d=Math.max(3.98,3.2*hg/w);
     camera.position.set(place.x+Math.sin(aim)*d,h+1.53,place.z+Math.cos(aim)*d);
     camera.lookAt(place.x,h+.87,place.z);
-    camera.setViewOffset(w,hg,w/2-box.x-box.width/2,hg/2-box.y-box.height/2,w,hg);
-    return camera;
+    paperRenderer.render(paperScene,camera);
   }
   function options(el,rows,selected,onpick){
     el.replaceChildren(...rows.map(([id,label,extra,color])=>{
@@ -217,12 +227,33 @@ window.Wardrobe=(()=>{
       b.onclick=()=>onpick(id);return b;
     }));
   }
+  const gifts=tabs.flatMap(list).filter(row=>row[2]);
+  const rank=cost=>cost>=10?'A':cost>=8?'B':cost>=5?'C':'D';
+  const stars=t=>'★'.repeat(t==='D'?3:t==='C'?4:5);
+  const giftDonors=new Map(),donors=giftDonors;
+  function reward(records,previewOnly=false){
+    const counts={3:0,4:0,5:0}, milestones={3:[1,3,6,9,12],4:[2,5,9,14],5:[2,5,8,12,16,20]};
+    const donors=previewOnly?new Map():giftDonors;
+    donors.clear();
+    const result=[];
+    for(const sp of records){
+      if(!milestones[sp.stars]?.includes(++counts[sp.stars]))continue;
+      const gift=gifts.find(([key,,cost])=>stars(rank(cost)).length===sp.stars&&!donors.has(key));
+      if(!gift)continue;
+      const [key,name]=gift;
+      donors.set(key,sp);
+      if(!previewOnly&&!api.state.wardrobe.owned.includes(key))api.state.wardrobe.owned.push(key);
+      result.push({id:sp.id,key,color:gift[3],kind:tabs.find(k=>list(k).includes(gift)),text:"★".repeat(sp.stars)+' '+sp.name+' 赠送「'+name+'」'});
+    }
+    return result;
+  }
+  const tag=(id,cost)=>donors.has(id)?stars(rank(cost))+donors.get(id).name+'赠':api.state.wardrobe.owned.includes(id)?'已拥有':stars(rank(cost))+'动物礼物';
   function bill(){
     return tabs.flatMap(k=>list(k).filter(([id])=>draft.look[k]===id&&!api.state.wardrobe.owned.includes(id)));
   }
   function render(){
-    const wallet=api.wallet(),owned=api.state.wardrobe.owned;
-    $('dress-wallet').textContent=wallet;
+    const owned=api.state.wardrobe.owned;
+    $('dress-wallet').textContent=donors.size+' / '+gifts.length;
     options($('dress-roles'),[[0,'男生'],[1,'女生']],draft.role,i=>{draft.role=i;if(!i&&draft.look.coat==="pleat")draft.look.coat="field";apply(draft);render()});
     options($('dress-tabs'),tabs.map(k=>[k,catalog[k][0]]),tab,k=>{tab=k;render()});
     const families={coat:[['原野套装','field','lake'],['费尔岛毛衣','noel']],hat:[['探险帽','oat','lichen','brick','violet']],bag:[['皮背包','leather','pine','plum']]}[tab]||[];
@@ -234,7 +265,7 @@ window.Wardrobe=(()=>{
     };
     options($('dress-items'),styles.map(([id,name,cost,c])=>{
       const family=families.find(f=>f[1]===id);
-      return [id,family?.[0]||name,owned.includes(id)?'已拥有':cost+' 生机值',c];
+      return [id,family?.[0]||name,tag(id,cost),c];
     }),group?.[1]||draft.look[tab],choose);
     const colors=$('dress-colors');
     colors.hidden=!group;
@@ -242,39 +273,58 @@ window.Wardrobe=(()=>{
       const sweater=group[1]==='noel';
       const samples=sweater?knits:group.slice(1).map(id=>{
         const [,name,cost,c]=list(tab).find(row=>row[0]===id);
-        return [id,name+(owned.includes(id)?'':' · '+cost),c];
+        return [id,name+' · '+tag(id,cost),c];
       });
       options(colors,samples.map(([id,name,c])=>[id,name,'',c]),sweater?draft.look.knitTone:draft.look[tab],id=>{
         if(!sweater)return choose(id);
         draft.look.knitTone=id;apply(draft);render();
       });
     }
-    const items=bill(),sum=items.reduce((n,x)=>n+x[2],0);
-    $('dress-tip').textContent=!models?'正在准备角色…':sum?items.map(x=>x[1]).join('、')+(sum>wallet?' · 还差 '+(sum-wallet)+' 生机值':''):'试穿免费，关闭可取消更改';
-    $('dress-save').disabled=!models||sum>wallet;
-    $('dress-save').textContent=sum?'购买并穿上 · '+sum+' 生机值':'保存装扮';
+    const items=bill();
+    $('dress-tip').textContent=!models?'正在准备角色…':items.length?items.map(([id,name,cost])=>name+' · '+tag(id,cost)).join('、'):'已获得的礼物可以随时穿戴';
+    $('dress-save').disabled=!models||!!items.length;
+    $('dress-save').textContent=items.length?'试穿中 · 等待动物赠送':'保存装扮';
   }
+  const paperScene=new T.Scene();
+  let paperRenderer,lastHeight;
+  const keyLight=new T.DirectionalLight(0xfff4dc,2);
+  keyLight.position.set(3,6,4);
+  paperScene.add(keyLight,new T.HemisphereLight(0xfff8ed,0xffe1b8,1.85));
   function open(){
     if(dialog.open)return;
     if(api.world.indoors)return api.toast('走出木屋就可以换装了');
     draft=read(api.state.wardrobe);angle=.12;tab='coat';
-    position();apply(draft);render();dialog.showModal();fill.visible=true;
+    position();apply(draft);render();dialog.showModal();
+    const news=(api.state.newGifts||[]).map(key=>{
+      const donor=donors.get(key),item=gifts.find(g=>g[0]===key);
+      return donor&&item?donor.name+'赠送「'+item[1]+'」':'';
+    }).filter(Boolean);
+    if(news.length){
+      $('dress-tip').textContent='新礼物 · '+news.join('、');
+      dialog.addEventListener('close',()=>{
+        const prior=api.state.newGifts;
+        api.state.newGifts=[];
+        if(!api.save())api.state.newGifts=prior;
+        else document.querySelectorAll('.gift-new').forEach(el=>el.classList.remove('gift-new'));
+      },{once:true});
+    }paperScene.add(stage);
     loading?.catch(()=>{$('dress-tip').textContent='角色载入失败，请刷新页面'});
   }
   function init(config){
     api=config;preview=$('fitting');
     const scene=api.world.getSceneRefs().scene;
-    scene.add(stage,fill);stage.visible=fill.visible=false;
+    scene.add(stage,fill);
+    stage.visible=fill.visible=false;
     loading=load();loading.catch(console.error);
     $('dress-btn').onclick=open;
     $('dress-close').onclick=()=>dialog.close();
-    dialog.onclose=()=>{fill.visible=false;apply(api.state.wardrobe);drag=null};
+    dialog.onclose=()=>{scene.add(stage);fill.visible=false;apply(api.state.wardrobe);drag=null};
     $('dress-save').onclick=()=>{
-      const before=api.state.wardrobe,items=bill(),cost=items.reduce((n,x)=>n+x[2],0);
-      if(!models||cost>api.wallet())return render();
-      api.state.wardrobe=read({...draft,owned:before.owned.concat(items.map(x=>x[0])),spent:before.spent+cost});
-      if(!api.save()){api.state.wardrobe=before;$('dress-tip').textContent='保存失败，未扣除生机值。请刷新后再试。';return}
-      api.update();window.islandSound(cost?'buy':'paper');dialog.close();api.toast('已换好装扮');
+      if(!models||bill().length)return render();
+      const before=api.state.wardrobe;
+      api.state.wardrobe=read({...draft,owned:before.owned,spent:before.spent});
+      if(!api.save()){api.state.wardrobe=before;$('dress-tip').textContent='保存失败，请重试';return}
+      api.update();window.islandSound('paper');dialog.close();api.toast('已换好装扮');
     };
     preview.onpointerdown=e=>{drag={x:e.clientX,angle};preview.setPointerCapture(e.pointerId)};
     preview.onpointermove=e=>{if(drag)angle=drag.angle+(e.clientX-drag.x)*.014};
@@ -287,5 +337,16 @@ window.Wardrobe=(()=>{
     return parked?{...parked}:{x:place.x,z:place.z,yaw:aim-Math.PI};
   }
   function work(kind){if(api.world.following){since=performance.now();workTime=0;job=kind}}
-  return {init,read,open,frame,stand,work,park(p){parked=p;prev=null;workTime=1;since=-Infinity}};
+  const faces=[0,1].map(role=>{
+    const pic=new Image();pic.src='data/observer'+role+'.png';return pic;
+  });
+  function portrait(canvas){
+    const role=api.state.wardrobe.role,img=faces[role];
+    if(!img.complete){img.onload=()=>portrait(canvas);return}
+    if(!img.naturalWidth)return;
+    const ctx=canvas.getContext('2d');
+    ctx.drawImage(img,role?94:128,0,role?480:446,role?480:446,0,0,canvas.width,canvas.height);
+  }
+  return {portrait,reward,init,read,open,frame,stand,work,park(p){parked=p;prev=null;workTime=1;since=-Infinity}};
 })();
+

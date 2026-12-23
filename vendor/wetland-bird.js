@@ -530,6 +530,9 @@
       const tuck=cold||localAction==='tuck'||localAction==='roost'||localAction==='shelter';
       const bathe=localAction==='bathe';
       const hang=localAction==='hang';
+      const look=localAction==='look';
+      const stretch=localAction==='stretch';
+      const shake=localAction==='shake';
       const nod = Math.max(0, Math.sin(t * (climbing||localAction==='peck' ? 17 : 7)+.48*Math.sin(t*2.7))) ** 3;
       const foragesLow = inspect && !moving && (wader || shape === 'thrush' || localAction==='peck');
       const feedingDepth = foragesLow ? nod * (wader ? .12 : .081) : 0;
@@ -539,18 +542,19 @@
       // Tits feed upside-down beneath a twig: rotate the torso around the feet.
       pivot.rotation.z=hang?Math.PI+.075*Math.sin(t*2):0;
       pivot.position.y=hang?2*(body.userData.footY||0)/body.scale.y-.012/body.scale.y:0;
-      torso.rotation.z=tuck?-.10:bathe?.10*Math.sin(t*21):0;
+      torso.rotation.z=tuck?-.10:bathe?.10*Math.sin(t*21):shake?.14*Math.sin(t*24):0;
       const fluffed = localAction === 'bask' || localAction === 'huddle' || localAction === 'roost';
       torso.scale.set(1 + (fluffed ? .045 : 0) + .006 * Math.sin(t * 2.3),
         1 + (fluffed ? .035 : 0) + .008 * Math.sin(t * 2.3), 1 + (fluffed ? .045 : 0));
       const balance=idleFlick(t,number);
-      const yaw = Number.isFinite(attention) ? attention : Math.sin(t * 1.6) * (inspect ? .63 : .21);
+      const yaw = Number.isFinite(attention) ? attention : Math.sin(t * (look ? 1.15 : 1.6)) * (inspect ? .63 : look ? .92 : .21);
       eye.scale.y = 1 - .94 * Math.max(0, Math.cos(t * 1.73)) ** 48;
       head.rotation.y = airborne ? .12 * Math.sin(t * 1.9) :
         T.MathUtils.clamp(yaw + (preen ? .75 : 0), -1.22, 1.22) * (foragesLow ? 1 - .73 * nod : 1);
       const dippingAngle = climbing ? .24 : foragesLow ? (shape === 'stint' ? -1.32 : -1.18) : -.43;
       head.rotation.z = airborne ? .075 * Math.sin(t * 2.2) : inspect ? dippingAngle * nod :
-        preen ? -.27 - Math.sin(t * 8) * .14 : .091 * Math.sin(t * 2.75);
+        preen ? -.27 - Math.sin(t * 8) * .14 : look ? .065 + .03 * Math.sin(t * 3.1) :
+        stretch ? .10 * Math.sin(t * 1.6) : shake ? .075 * Math.sin(t * 23) : .091 * Math.sin(t * 2.75);
       head.position.set(neckX,neckY,0);
       if(tuck){
         head.rotation.y=sleep?2.76:cold?2.17:1.68;
@@ -562,7 +566,9 @@
       }
       if(call)head.rotation.z+=.26*nod;
       if(hang)head.rotation.z=.30+.28*nod;
-      head.rotation.x = localAction==='tilt'?.54*Math.sin(t*4.2):airborne ? 0 : Math.sin(t * 1.35) * (preen ? .72 : .11);
+      head.rotation.x = localAction==='tilt'?.54*Math.sin(t*4.2):airborne ? 0 :
+        look ? .045 * Math.sin(t * 2.0) : stretch ? .07 * Math.sin(t * 1.5) :
+        Math.sin(t * 1.35) * (preen ? .72 : .11);
       if(!airborne&&!moving&&!tuck&&!preen){
         head.rotation.x+=balance*(number===20?.35:.16);
         head.rotation.y+=.16*Math.tanh(6*Math.sin(t*.83));
@@ -579,7 +585,7 @@
         torso.scale.y*=1+.016*Math.sin(display*4*Math.PI);
       }
       jaw.rotation.z = call ? -facing * .27 * nod : 0;
-      trail.rotation.z = Math.sin(t * (airborne ? 3.1 : 2.6)) * (airborne ? .15 : .09) + (preen ? -.16 : 0);
+      trail.rotation.z = Math.sin(t * (airborne ? 3.1 : 2.6)) * (airborne ? .15 : .09) + (preen ? -.16 : 0) + (shake ? .05 * Math.sin(t * 24) : 0);
       trail.rotation.y = Math.sin(t * 2.2) * .12;
       if(!airborne&&!tuck){
         trail.rotation.z+=balance*(number===15?.31:.17);
@@ -601,8 +607,10 @@
         for (const {side, shoulder} of wings) {
           if (flightWings.length) shoulder.visible = !spreadFlight;
           if (spreadFlight) continue;
-          shoulder.rotation.x = side * (flying||bathe ? .48+.76*Math.sin(t*(bathe?21:26)) : (preen ? -.36 : 0) + .038 * Math.sin(t * 3.3));
-          shoulder.rotation.y = side * (flying ? -.55 : call ? -.20 * nod : 0);
+          shoulder.rotation.x = side * (flying||bathe ? .48+.76*Math.sin(t*(bathe?21:26)) :
+            stretch ? .24 + .12 * Math.sin(t * 1.9) : shake ? .065 + .04 * Math.sin(t * 22) :
+            (preen ? -.36 : 0) + .038 * Math.sin(t * 3.3));
+          shoulder.rotation.y = side * (flying ? -.55 : call ? -.20 * nod : stretch ? -.12 : shake ? -.05 : 0);
         }
         if (flightWings.length) {
           const burst = display===undefined ? .18+.82*T.MathUtils.smoothstep(Math.sin(t*1.7),-.60,.31) : .2+.58*Math.cos(display*Math.PI)**2;

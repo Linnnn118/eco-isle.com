@@ -17,7 +17,12 @@
   window.wildlifeActivity=(id,state={},item={})=>{
     const {season='summer',light='day',weather='clear'}=state;
     const scheduled=wildlifeBehavior(id,state);
-    if(/^SHW0(0[1-9]|[1-3]\d|4[0-7])$/.test(id))return scheduled?.mode||'away';
+    // The behaviour table is a catalogue of especially interesting, observed
+    // behaviours, not a complete activity rota. If a species has no catalogue
+    // entry for this moment, it still inhabits the island according to its
+    // season/light/weather rules below. Returning "away" here used to hide most
+    // resident species whenever the curated table happened to omit them.
+    if(scheduled?.mode)return scheduled.mode;
     const number=Number(id.slice(3));
     if((nightWildlife.has(number)&&light!=='night')||(number>=5&&number<=25&&light==='night'))return 'away';
     if((summerBirds.has(number)&&!['spring','summer'].includes(season))||
@@ -31,10 +36,12 @@
     return 'active';
   };
   const T = THREE;
-  const sphere = new T.SphereGeometry(1, 20, 14);
-  // Cheap secondary geometry used for scales, warts, toes and other small
-  // details. The high-resolution sphere above would be wasteful there.
-  const smallSphere = new T.SphereGeometry(1, 12, 8);
+  const sphere = new T.SphereGeometry(1, 28, 20);
+  // Secondary geometry used for scales, warts, toes and other small details.
+  const smallSphere = new T.SphereGeometry(1, 16, 10);
+  // Cheap rounded ends for limb cylinders; open cylinder caps looked peg-like
+  // on the larger frogs, toads and mammals at close range.
+  const capSphere = new T.SphereGeometry(1, 10, 7);
   const vaneCard = new T.SphereGeometry(1, 6, 4);
   const sprig=new T.BufferGeometry();
   sprig.setAttribute('position',new T.Float32BufferAttribute([
@@ -67,13 +74,15 @@
             mix(isleHash(i+vec3(0.,1.,1.)),isleHash(i+vec3(1.,1.,1.)),f.x),f.y),f.z);
     }
   `;
-  function surfaceMaterial(kind,roughness){
-    const m=new T.MeshStandardMaterial({color:0xffffff,roughness,vertexColors:true,emissive:0x494949,emissiveIntensity:.03});
+  function surfaceMaterial(kind,roughness,physical=false){
+    const settings={color:0xffffff,roughness,vertexColors:true,emissive:0x494949,emissiveIntensity:.03};
+    if(physical)Object.assign(settings,{clearcoat:.38,clearcoatRoughness:.36});
+    const m=physical?new T.MeshPhysicalMaterial(settings):new T.MeshStandardMaterial(settings);
     m.customProgramCacheKey=()=>'island-coat-'+kind;
     m.onBeforeCompile=shader=>{
       shader.vertexShader='varying vec3 coatPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>',
         '#include <begin_vertex>\n coatPoint=position;');
-      shader.fragmentShader='varying vec3 coatPoint;\nfloat coatBump=0.;\nfloat coatDetail=1.;\n'+coatNoise+
+      shader.fragmentShader='varying vec3 coatPoint;\nfloat coatBump=0.;\nfloat coatDetail=1.;\nfloat coatMacro=0.;\n'+coatNoise+
         shader.fragmentShader.replace('#include <color_fragment>',`
         #include <color_fragment>
         vec3 p = coatPoint;
@@ -82,6 +91,7 @@
         coatDetail = detail;
         float shade = 0.0;
         coatBump = 0.0;
+        coatMacro = 0.0;
         #if ${kind} == 0
           // Guard hairs bend in short waves; the fine fibres run across the
           // body, while slower clumps keep the coat from reading as one blob.
@@ -92,6 +102,7 @@
           float flow=isleNoise(vec3(q.x*7.,q.y*72.,q.z*72.));
           float mid=isleNoise(vec3(q.x*19.,q.y*76.,q.z*76.));
           float clump=isleNoise(vec3(q.x*11.,q.y*31.,q.z*31.));
+          coatMacro=.11*(clump-.5)+.055*(flow-.5);
           shade=.17*(flow-.5)+.17*(mid-.5)+.13*(clump-.5)
             +fineDetail*(.22*(fine-.5)+.16*(fine2-.5));
           coatBump=detail*(.11*(flow-.5)+.10*(mid-.5)+.07*(clump-.5)
@@ -105,6 +116,7 @@
           float down=isleNoise(vec3(q.x*155.,q.y*285.,q.z*285.));
           float field=isleNoise(vec3(q.x*15.,q.y*38.,q.z*38.));
           float flow=isleNoise(vec3(q.x*9.,q.y*66.,q.z*66.));
+          coatMacro=.11*(field-.5)+.05*(flow-.5);
           shade=.17*(flow-.5)+.20*(field-.5)+.17*(vane-.5)
             +fineDetail*(.15*(barb-.5)+.07*(down-.5));
           coatBump=detail*(.10*(flow-.5)+.12*(field-.5)+.11*(vane-.5)+fineDetail*.10*(barb-.5));
@@ -114,25 +126,40 @@
           vec2 cell=fract(tile)-.5;
           float rim=1.-smoothstep(.0,.17,abs(length(cell)-.36));
           float grain=isleNoise(vec3(p.x*210.,p.y*240.,p.z*240.));
+          float mottle=isleNoise(vec3(p.x*12.,p.y*16.,p.z*12.)+4.2);
+          coatMacro=.15*(mottle-.5);
           shade=.10*(.48-smoothstep(.29,.54,length(cell)))+.07*rim+.06*(grain-.5);
           coatBump=detail*(.07*(.5-length(cell))+.04*rim+.03*(grain-.5));
         #else
           float pore=isleNoise(p*vec3(46.,64.,46.));
           float grain=isleNoise(p*vec3(132.,155.,132.));
-          shade=.085*(pore-.5)+.065*(grain-.5);
-          coatBump=detail*(.055*(pore-.5)+.035*(grain-.5));
+          float mottle=isleNoise(p*vec3(14.,18.,14.)+2.);
+          coatMacro=.21*(mottle-.5);
+          shade=.13*(pore-.5)+.095*(grain-.5)+.075*(mottle-.5);
+          coatBump=detail*(.085*(pore-.5)+.055*(grain-.5));
         #endif
-        diffuseColor.rgb*=1.0+detail*shade;
+        diffuseColor.rgb*=1.0+detail*shade+coatMacro;
       `).replace('#include <roughnessmap_fragment>',`
         #include <roughnessmap_fragment>
-        roughnessFactor=clamp(roughnessFactor+coatBump*1.15,.28,1.);
+        roughnessFactor=clamp(roughnessFactor+coatBump*1.25,.28,1.);
       `).replace('#include <normal_fragment_begin>',`
         #include <normal_fragment_begin>
-        normal=normalize(normal+vec3(dFdx(coatBump),dFdy(coatBump),0.)*${kind===0?1.55:kind===1?1.25:1.05});
+        normal=normalize(normal+vec3(dFdx(coatBump),dFdy(coatBump),0.)*${kind===0?1.8:kind===1?1.45:kind===2?1.25:1.75});
       `).replace('#include <opaque_fragment>',`
-        #if ${kind} < 2
-          float fuzz=pow(1.-max(0.,dot(normal,normalize(vViewPosition))),3.);
-          outgoingLight+=diffuseColor.rgb*fuzz*${kind===0?'.36':'.16'};
+        float fuzz=pow(1.-max(0.,dot(normal,normalize(vViewPosition))),3.);
+        #if ${kind} == 1
+          float lum=dot(diffuseColor.rgb,vec3(.299,.587,.114));
+          float darkFeather=1.-smoothstep(.14,.46,lum);
+          outgoingLight+=vec3(.05,.09,.075)*fuzz*darkFeather*.85;
+        #endif
+        #if ${kind} == 0
+          outgoingLight+=diffuseColor.rgb*fuzz*.4;
+        #elif ${kind} == 1
+          outgoingLight+=diffuseColor.rgb*fuzz*.22;
+        #elif ${kind} == 2
+          outgoingLight+=diffuseColor.rgb*fuzz*.12;
+        #else
+          outgoingLight+=diffuseColor.rgb*fuzz*.18;
         #endif
         #include <opaque_fragment>
       `);
@@ -140,7 +167,7 @@
     return m;
   }
   const pelage=surfaceMaterial(0,.96),plumage=surfaceMaterial(1,.9);
-  const scales=surfaceMaterial(2,.58),amphibian=surfaceMaterial(3,.48);
+  const scales=surfaceMaterial(2,.58),amphibian=surfaceMaterial(3,.45,true);
   const animalMaterial=plumage;
   const materials = Object.fromEntries(Object.entries({
     bark: 0x766443, stone: 0x9c9e8a, dirt: 0x77694f, leaf: 0x769443, litter: 0xaa894d
@@ -195,6 +222,11 @@
       dummy.scale.set(width,start.distanceTo(end),thickness);
       dummy.updateMatrix();
       parts.push([geometry,dummy.matrix.clone(),tint]);
+      if(['frog','toad'].includes(shape)&&(geometry===rod||geometry===taper)&&Math.max(width,thickness)>.013){
+        const endRatio=geometry===taper?.16:1;
+        add(capSphere,start.x,start.y,start.z,width,width,thickness,0,tint);
+        add(capSphere,end.x,end.y,end.z,width*endRatio,width*endRatio,thickness*endRatio,0,tint);
+      }
     }
     const tail = (a,b,width) => limb(a,b,width,taper);
     const v = variation(id);
@@ -205,7 +237,7 @@
         [[-1.0,.3,.004,.004],[-.84,.23,.055,.05],[-.64,.225,.083,.075],[-.46,.24,.108,.10],[-.29,.235,.127,.11],[0,.23,.108,.093],[.18,.27,.115,.10],[.30,.35,.095,.084],[.385,.39,.105,.096],[.48,.375,.071,.069],[.56,.357,.026,.03]]:
         hare?[[-.51,.31,.008,.008],[-.43,.31,.17,.126],[-.26,.32,.224,.166],[-.06,.315,.187,.141],[.09,.333,.16,.119],[.16,.46,.113,.099],[.25,.521,.15,.129],[.351,.49,.119,.108],[.445,.445,.04,.046]]:
         hedge?[[-.475,.235,.008,.008],[-.39,.25,.16,.15],[-.205,.27,.215,.197],[.005,.26,.204,.18],[.16,.241,.158,.145],[.25,.21,.113,.111],[.34,.175,.077,.072],[.457,.144,.022,.026]]:
-        [[-.56,.29,.008,.008],[-.47,.31,.15,.13],[-.29,.316,.193,.174],[-.04,.302,.175,.154],[.15,.30,.17,.15],[.28,.30,.139,.132],[.39,.295,.122,.119],[.51,.254,.089,.094],[.659,.214,.033,.046]];
+        [[-.56,.29,.008,.008],[-.47,.31,.15,.13],[-.29,.316,.193,.174],[-.04,.302,.175,.154],[.15,.30,.17,.15],[.28,.30,.146,.14],[.39,.295,.132,.128],[.50,.266,.112,.112],[.585,.235,.073,.078],[.64,.222,.040,.046]];
       const curve=new T.CatmullRomCurve3(sections.map(q=>new T.Vector3(...q)),false,'catmullrom');
       const lateral=new T.CatmullRomCurve3(sections.map(q=>new T.Vector3(q[0],q[1],q[3])),false,'catmullrom');
       const skin=new T.BufferGeometry(),xyz=[],idx=[];
@@ -226,6 +258,7 @@
       add(skin,0,0,0,1,1,1);
       const [nx,ny]=sections.at(-1);
       egg(nx,ny,0,.026,.021,.032,0,hare?pink:dark);
+      for(const side of [-1,1])egg(nx+.017,ny+.008,side*.010,.0062,.0044,.0036,0,dark);
       if(!hedge){
         // Bent ribbons grow along the coat, with the same smooth normals as
         // the surface below. Two layers of slightly different tone break up
@@ -276,8 +309,8 @@
         const earW=hare?.055:hedge?.037:badger?.042:weasel?.029:.048;
         const earH=hare?.199:hedge?.034:badger?.035:weasel?.028:.048;
         const earD=hare?.027:hedge?.02:badger?.021:weasel?.018:.027;
-        egg(ax,ay,side*.079,earW,earH,earD,hare?.31:.28);
-        egg(ax+.008,ay,side*(.079+earD*.62),earW*.62,earH*.84,earD*.62,hare?.31:.28,pink);
+        egg(ax,ay,side*.079,earW,earH,earD,hare?.31:.28,badger?palette[1]:.88);
+        egg(ax+.008,ay,side*(.079+earD*.62),earW*.62,earH*.84,earD*.62,hare?.31:.28,badger?palette[3]:pink);
         for(let j=0;j<4;j++)limb([nx-.052,ny,side*.047],[nx+.067,ny-.037+j*.024,side*(.126+j*.014)],.0017,taper,.0017,cream);
         for(const rear of [true,false]){
           const x=(rear?-.302:.139)+side*.026,z=side*(weasel?.069:.102),r=rear&&hare?.104:.048;
@@ -344,13 +377,31 @@
 
         add(smallSphere,.263,.388,side*.185,.036,.012,.020,0,.82);
         add(smallSphere,.188,.327,side*.193,.030,.027,.011,0,toad?.74:.80);
+        add(smallSphere,.188,.327,side*.205,.014,.012,.005,0,.34);
         add(smallSphere,.346,.300,side*.063,.011,.007,.008,0,.22);
-        if(toad)egg(.038,.405,side*.158,.086,.058,.062,0,.80);
+        if(toad)egg(.078,.349,side*.146,.098,.047,.059,0,.80);
         else limb([-.16,.305,side*.15],[.14,.335,side*.13],.020,rod,.020,.72);
         if(!toad)limb([-.02,.265,side*.222],[.29,.255,side*.18],.014,rod,.014,.78);
         limb([.295,.281,side*.115],[.438,.268,side*.050],.008,rod,.006,.22);
         egg(-.15,.14,side*.247,.22,.108,.105,-.22);
         limb([-.19,.14,side*.27],[.018,.04,side*.32],.064);
+        if(toad){
+          // One bent arm per side, with four splayed fingers.
+          const elbow=[.136,.119,side*.268],wrist=[.294,.035,side*.284];
+          limb([.202,.205,side*.187],elbow,.051);
+          egg(...elbow,.059,.055,.052,0,.87);
+          limb(elbow,wrist,.044);
+          egg(...wrist,.062,.026,.046,0,.85);
+          for(let j=0;j<4;j++){
+            const end=[.377+.036*Math.sin(j*1.05),.015,side*(.217+j*.045)];
+            limb(wrist,end,.012,rod,.009,.79);
+            egg(...end,.015,.009,.012,0,.78);
+          }
+          egg(.411,.307,side*.075,.012,.007,.009,0,.2);
+          limb([.263,.211,side*.226],[.406,.211,side*.134],.006,rod,.005,.31);
+          limb([.406,.211,side*.134],[.452,.207,0],.005,rod,.005,.31);
+          continue;
+        }
         limb([.24,.21,side*.18],[.34,.045,side*.28],.045);
         for(let i=-1;i<=1;i++){
           limb([.34,.045,side*.28],[.47,.025,side*.28+i*.057],.018);
@@ -368,16 +419,17 @@
         }
       }
       if(toad){
-        for(let i=0;i<44;i++){
-          const a=i*2.39996,t=(i%17)/16,r=.13+.072*(1-t);
-          const w=.018+.011*((i*7)%5)/4;
-          add(smallSphere,-.05+Math.sin(a)*r,.30+.072*t,Math.cos(a)*r,w,w*.39,w*.82,0,.70+.09*((i%4)/3));
+        for(let i=0;i<94;i++){
+          const a=i*2.39996,r=Math.sqrt((i+.5)/94)*.96;
+          const x=.31*r*Math.cos(a),z=.25*r*Math.sin(a);
+          if(x>.135)continue;
+          const w=.009+.017*((i*7)%13)/12;
+          add(smallSphere,x-.05,.199+.185*Math.sqrt(1-r*r),z,w,w*.68,w*.86,0,.56+.36*((i*5)%11)/10);
         }
-        for(let i=0;i<18;i++)add(smallSphere,-.17+i*.025,.026,((i%3)-1)*.06,.017,.007,.019,0,.88);
       }else{
-        for(let i=0;i<14;i++){
+        for(let i=0;i<20;i++){
           const a=i*2.39996;
-          add(smallSphere,-.08+Math.sin(a)*.22,.305+.02*Math.cos(a),Math.cos(a)*.14,.012,.006,.014,0,.55);
+          add(smallSphere,-.08+Math.sin(a)*.22,.305+.02*Math.cos(a),Math.cos(a)*.14,.011,.005,.013,0,.54);
         }
       }
     } else if (['gecko','lizard','skink'].includes(shape)) {
@@ -398,7 +450,7 @@
       // Layered scale rows: a low dorsal keel plus lateral and flank scale
       // rows. Small low-poly domes keep this affordable while removing the old
       // "smooth rubber" look.
-      const dorsalRows=gecko?5:4,perRow=gecko?10:9;
+      const dorsalRows=gecko?6:5,perRow=gecko?12:11;
       for(let row=0;row<dorsalRows;row++)for(let i=0;i<perRow;i++){
         const x=-.23+i*(.46/(perRow-1));
         const rowT=(row+1)/(dorsalRows+1), side=(rowT-.5)*2*bodyW*.9;
@@ -406,11 +458,11 @@
         if(gecko)add(smallSphere,x,height-.004,side,.013,.006,.011,0,.93+(i%3)*.025);
         else add(smallSphere,x,height-.003,side,.028,.005,.020,.12,.80+(i%4)*.03);
       }
-      for(const side of [-1,1])for(let i=0;i<7;i++){
-        const x=-.20+i*.062;
+      for(const side of [-1,1])for(let i=0;i<8;i++){
+        const x=-.20+i*.056;
         add(smallSphere,x,.095,side*(bodyW*.86),.021,.012,.014,.1,palette[2]);
       }
-      for(let i=0;i<8;i++)add(smallSphere,-.19+i*.055,.027,0,.034,.006,.058,0,throatColor);
+      for(let i=0;i<9;i++)add(smallSphere,-.19+i*.050,.027,0,.034,.006,.058,0,throatColor);
       // Head scale plates, brow ridges, ear opening and mouth line.
       for(const side of [-1,1]){
         const eyeX=headX+.012, eyeY=gecko?.168:.166;
@@ -443,18 +495,18 @@
         new T.Vector3(-1.12,.034,.12)
       ]);
       const tailRadius=gecko?.078:.087;
-      const skin=new T.TubeGeometry(trail,24,tailRadius,10);
+      const skin=new T.TubeGeometry(trail,32,tailRadius,12);
       const verts=skin.attributes.position;
       for(let i=0;i<verts.count;i++){
-        const t=Math.floor(i/11)/24, mid=trail.getPointAt(t);
+        const t=Math.floor(i/13)/32, mid=trail.getPointAt(t);
         const pt=new T.Vector3().fromBufferAttribute(verts,i).lerp(mid,Math.min(1,Math.pow(t,.85)));
         verts.setXYZ(i,pt.x,pt.y,pt.z);
       }
       skin.computeVertexNormals();
       parts.push([skin,new T.Matrix4()]);
       // Caudal scale rings along the upper tail.
-      for(let i=0;i<9;i++){
-        const t=.06+i*.10, p=trail.getPointAt(t);
+      for(let i=0;i<11;i++){
+        const t=.05+i*.09, p=trail.getPointAt(t);
         add(smallSphere,p.x,p.y+tailRadius*(.62-t*.2),p.z,.030,.008,.014,.15,.86+(i%3)*.03);
       }
       headMarker=new T.Vector3(headX+.08,.135,0);
@@ -497,7 +549,7 @@
         return new T.Vector3(t*1.64-.83,width+t**8*.1,Math.sin(t*8+v)*(.21-t*.07));
       });
       const curve=new T.CatmullRomCurve3(points);
-      const segments=number===34?144:64,sides=number===34?16:12;
+      const segments=number===34?144:80,sides=16;
       const tube=new T.TubeGeometry(curve,segments,width,sides);
       if(number===34)tube.userData.arcLength=curve.getLength()+width*1.65;
       const attr=tube.attributes.position;
@@ -733,6 +785,29 @@
     return followAnimals;
   }
 
+  const hash01=value=>{
+    const x=Math.sin(value*12.9898+78.233)*43758.5453;
+    return x-Math.floor(x);
+  };
+  function pickDifferent(list,previous){
+    if(list.length<2)return list[0]||previous;
+    const options=list.filter(value=>value!==previous);
+    return options[Math.floor(Math.random()*options.length)]||list[0];
+  }
+  function branchBirdSequence(mode,cycle,index){
+    const pool=mode==='court'?['call','look','tilt','preen','inspect']
+      :mode==='forage'?['peck','look','inspect','tilt','preen']
+      :mode==='nest'?['preen','look','inspect','tilt','stretch']
+      :['inspect','tilt','look','preen','call','stretch','shake'];
+    const order=pool.slice();
+    const seed=cycle*7.37+index*2.11+String(mode||'').length*1.73;
+    for(let i=order.length-1;i>0;i--){
+      const j=Math.floor(hash01(seed+i*2.31)*(i+1));
+      [order[i],order[j]]=[order[j],order[i]];
+    }
+    return order.slice(0,3+(hash01(seed+11.7)>.5?1:0));
+  }
+
   window.animateResident=animateResident;
   function animateResident(model,item,{ground,waterDistance,partners,trees,roof=false,clearPath}){
     const surface=item.surface;
@@ -751,9 +826,17 @@
     const phase=Math.random()*Math.PI*2;
     let progress=1,pause=Math.random()*2,tempo=1,age=0,walk=0,previous=0,orbit=phase;
     let activity='inspect';
-    const actions=bird?['inspect','tilt','preen','call','inspect']:['inspect','rest','inspect','sniff'];
+    const actions=bird?['inspect','tilt','preen','call','look','stretch','shake']:['inspect','rest','sniff','look','scratch'];
     const flockIndex=model.userData.shoreIndex??(partners?partners.indexOf(model):-1);
     const circuitRadius=2.3+Math.random()*1.5, circuitSpeed=.39+Math.random()*.17;
+    // Each individual gets its own length of stay and - for reed warblers,
+    // toads and frogs - its own body-cycle period, so a group does not fall
+    // into a metronomic loop.
+    const branchSpan=7.2+hash01(flockIndex*5.3+Number(item.id.slice(3))*1.77)*3.8;
+    const warblerSpan=3.2+hash01(flockIndex*2.11+17.3)*1.7;
+    const frogSpan=4.8+hash01(flockIndex*3.1+47.7)*2.0;
+    const toadSpan=6.2+hash01(flockIndex*2.3+46.2)*2.2;
+    let branchCycle=-1,branchSeq=[];
     const oldPosition=new T.Vector3();
     const hare=item.shape==="hare";
     let launchYaw=baseYaw,bounds=1;
@@ -767,33 +850,52 @@
       oldPosition.copy(model.position);
       if(surface==='branch'&&bird){
         const quiet=['shelter','roost','tuck','hide','hang'].includes(mode);
-        const cycle=quiet?0:(age+phase)%9, t=T.MathUtils.smoothstep(cycle,2.8,3.13)-T.MathUtils.smoothstep(cycle,6.6,6.93);
+        if(quiet){
+          branchCycle=-1;branchSeq=[];
+          model.position.copy(home);
+          model.rotation.y=baseYaw;
+          model.userData.poseBird({time:age+phase,moving:false,distance:0,action:mode,flying:false});
+          return;
+        }
+        const cycles=Math.floor((age+phase)/branchSpan);
+        const cycle=(age+phase)-cycles*branchSpan;
+        if(cycles!==branchCycle||!branchSeq.length){
+          branchCycle=cycles;
+          branchSeq=branchBirdSequence(mode,cycles,flockIndex);
+        }
+        const hop=hash01(cycles*6.71+flockIndex*1.93+2.6)>.24;
+        const hopOut=2.15+hash01(cycles*3.13+flockIndex*.77+5.1)*1.05;
+        const hopBack=Math.max(hopOut+1.2,branchSpan-(1.0+hash01(cycles*2.27+flockIndex*1.41+8.2)*1.45));
+        const t=hop?T.MathUtils.smoothstep(cycle,hopOut,hopOut+.31)-T.MathUtils.smoothstep(cycle,hopBack,hopBack+.34):0;
         const hopHeight=Math.sin(Math.PI*t);
-        model.position.set(home.x+Math.cos(baseYaw)*t*.19,home.y+hopHeight*.13,home.z-Math.sin(baseYaw)*t*.19);
+        const travel=.145+hash01(cycles*4.17+flockIndex*2.63+3.4)*.085;
+        model.position.set(home.x+Math.cos(baseYaw)*t*travel,home.y+hopHeight*.12,home.z-Math.sin(baseYaw)*t*travel);
         model.rotation.y=baseYaw;
-        const act=quiet?mode:mode==='court'&&cycle<3?'call':mode==='forage'&&cycle<3?'peck':mode==='nest'&&cycle<3?'preen':cycle<2?'inspect':cycle<4?'call':cycle<6?'preen':'tilt';
-        model.userData.poseBird({time:age+phase,moving:false,distance:0,action:act,attention:partners&&!quiet&&cycle>6?
-          Math.sin(Math.atan2(model.position.z-partners[(flockIndex+1)%partners.length].position.z,
-            partners[(flockIndex+1)%partners.length].position.x-model.position.x)-model.rotation.y)*.65:undefined,flying:false});
+        const act=branchSeq[Math.min(branchSeq.length-1,Math.floor(cycle/branchSpan*branchSeq.length))];
+        const partner=partners&&partners.length?partners[(flockIndex+1)%partners.length]:null;
+        const attention=partner&&cycle>branchSpan*.78?
+          Math.sin(Math.atan2(model.position.z-partner.position.z,partner.position.x-model.position.x)-model.rotation.y)*.65:undefined;
+        model.userData.poseBird({time:age+phase,moving:false,distance:0,action:act,attention,flying:false});
         return;
       }
       if(item.id==='SHW017'){
-        const rain=mode==='shelter',beat=time%3.8,step=Math.floor(time/3.8)%3;
+        const rain=mode==='shelter',walkTime=time+phase*.35;
+        const beat=walkTime%warblerSpan,step=Math.floor(walkTime/warblerSpan)%3;
         const points=[[0,0],[.48,.17],[-.42,.09]];
         const [a,b]=points[step],[c,d]=points[(step+1)%3];
-        const u=rain?0:T.MathUtils.smoothstep(beat,3.32,3.8),lift=Math.sin(u*Math.PI);
+        const u=rain?0:T.MathUtils.smoothstep(beat,warblerSpan-.48,warblerSpan),lift=Math.sin(u*Math.PI);
         model.position.set(home.x+(rain?.12:a+(c-a)*u),home.y+(rain?-.52:b+(d-b)*u+.21*lift),home.z);
         if(!rain&&u>0&&u<1){
           const wanted=c<a?Math.PI:0;
           model.rotation.y+=Math.atan2(Math.sin(wanted-model.rotation.y),Math.cos(wanted-model.rotation.y))*Math.min(1,dt*13);
         }
-        model.userData.poseBird({time,moving:false,flying:lift>.12,action:rain?'shelter':beat<1.7?'call':'tilt'});
+        model.userData.poseBird({time,moving:false,flying:lift>.12,action:rain?'shelter':beat<warblerSpan*.45?'call':'tilt'});
         return;
       }
       if(item.id==='SHW047'){
         const {insect,throat}=model.userData;
-        const hunt=mode==='hunt',hide=mode==='hide',beat=time%5.7;
-        const strike=Math.sin(Math.PI*T.MathUtils.clamp((beat-3.36)/.36,0,1));
+        const hunt=mode==='hunt',hide=mode==='hide',beat=(time+phase*.5)%frogSpan;
+        const strike=Math.sin(Math.PI*T.MathUtils.clamp((beat-frogSpan*.589)/.36,0,1));
         model.position.copy(home);model.rotation.set(0,baseYaw,0);
         if(hunt){
           model.position.set(home.x+.043*strike,home.y+.022*strike,home.z);
@@ -802,11 +904,14 @@
           model.position.set(home.x+.13,home.y-.02,home.z+.08);
           model.rotation.set(Math.PI,0,0);
         }
-        insect.visible=hunt&&beat<3.55;
-        insect.position.set(home.x+.09+.033*Math.sin(beat*4),home.y+.04+.026*Math.cos(beat*3),home.z+.06*Math.sin(beat*5)*(1-beat/3.55));
+        const insectLife=beat/frogSpan;
+        insect.visible=hunt&&beat<frogSpan*.623;
+        insect.position.set(home.x+.09+.033*Math.sin(beat*4),home.y+.04+.026*Math.cos(beat*3),home.z+.06*Math.sin(beat*5)*(1-insectLife/.623));
         throat.visible=mode==='court';
         throat.scale.setScalar(.085+.093*Math.max(0,Math.sin(time*8)));
         model.morphTargetInfluences[0]=.12*Math.sin(time*4);
+        const glance=model.userData.glance;
+        if(glance!==undefined)model.morphTargetInfluences[glance]=.14*Math.sin(time*.83+phase);
         return;
       }
       if(item.id==='SHW046'){
@@ -817,13 +922,16 @@
           model.morphTargetInfluences[0]=.045*Math.sin(age*2);model.rotation.z=baseTilt;
         }else if(breeding)model.position.set(home.x+.05*Math.sin(time),home.y,home.z+.08*Math.cos(time));
         else{
-          const u=T.MathUtils.smoothstep((age+phase)%7,2.5,2.93)-T.MathUtils.smoothstep((age+phase)%7,5.9,6.33);
+          const cycle=(age+phase)%toadSpan;
+          const u=T.MathUtils.smoothstep(cycle,toadSpan*.357,toadSpan*.419)-T.MathUtils.smoothstep(cycle,toadSpan*.843,toadSpan*.904);
           const hop=Math.sin(Math.PI*u);
           model.position.x+=.21*u*Math.cos(baseYaw);model.position.z-=.21*u*Math.sin(baseYaw);
           model.position.y+=.115*hop+.003*Math.sin(age*3.2);
           model.rotation.z=.15*Math.sin(u*2*Math.PI);
           model.morphTargetInfluences[0]=.12*Math.sin(age*4.2)+.27*hop;
         }
+        const glance=model.userData.glance;
+        if(glance!==undefined)model.morphTargetInfluences[glance]=.12*Math.sin(age*.7+phase);
         model.rotation.y=baseYaw;
         return;
       }
@@ -863,6 +971,8 @@
         }else{
           const breathe=Math.sin(age*(mode==='breed'?5:2)+phase);
           model.morphTargetInfluences[0]=mode==='hibernate'?0:item.shape==='hare'?.16*breathe+.72*Math.max(0,Math.sin(age*3.8+phase))**14:breathe*.13;
+          const glance=model.userData.glance;
+          if(glance!==undefined)model.morphTargetInfluences[glance]=mode==='alert'?.3*Math.sin(age*1.1+phase):mode==='bask'?.12*Math.sin(age*.6+phase):0;
           model.rotation.z=baseTilt+(mode==='graze'?.09+.04*Math.sin(age*9):mode==='alert'?.055*Math.sin(age*1.7):0);
         }
         return;
@@ -934,7 +1044,7 @@
           }
           progress=0;
           pause=hare?.32+Math.random()*1.1:(flying?4.2:.8)+Math.random()*2.4;
-          activity=actions[Math.floor(Math.random()*actions.length)];
+          activity=pickDifferent(actions,activity);
         }
       }
       progress=Math.min(1,progress+dt*tempo);
@@ -971,19 +1081,36 @@
       const turn=Math.atan2(Math.sin(heading-model.rotation.y),Math.cos(heading-model.rotation.y));
       if(!curved&&moving)model.rotation.y+=turn*Math.min(1,dt*7);
       if(bird){
-        let action=mode==='court'?'call':mode==='forage'&&!moving?'peck':mode==='nest'?'inspect':activity;
+        const varied=['look','preen','stretch','shake'].includes(activity);
+        let action=mode==='court'?(varied?activity:'call'):mode==='forage'&&!moving&&!varied?'peck':mode==='nest'?(varied?activity:'inspect'):activity;
         if(surface==='trunk'&&['peck','climb','forage'].includes(mode))action='peck';
         else if(surface==='branch'&&mode==='climb')action='peck';
         model.userData.poseBird({time:age+phase,moving,distance:walk,action,attention:attention??undefined,flying:flying&&moving});
       }else{
         const breath=Math.sin(age*3+phase);
         model.morphTargetInfluences[0]=moving?Math.sin(walk*30):mode==='forage'?.55+.42*Math.sin(age*8):breath*.22;
+        const glance=model.userData.glance;
         if(hare){
           model.morphTargetInfluences[0]=.07*breath;
           model.rotation.z=baseTilt+(moving?.095*Math.sin(2*Math.PI*flight):.01*breath);
+          if(glance!==undefined)model.morphTargetInfluences[glance]=moving?0:.32*Math.sin(age*1.15+phase);
           return;
         }
-        model.rotation.z=baseTilt+(moving?.13*Math.sin(walk*24):mode==='forage'||activity==='sniff'?.082*Math.sin(age*13):.034*breath);
+        if(glance!==undefined){
+          let look=0;
+          if(!moving){
+            if(mode==='alert')look=.35*Math.sin(age*1.1+phase);
+            else if(activity==='look')look=.68*Math.sin(age*.9+phase*1.3);
+            else if(activity==='inspect')look=.28*Math.sin(age*1.6+phase);
+            else if(activity==='sniff'||mode==='forage')look=.22*Math.sin(age*2.2+phase*.8);
+          }
+          model.morphTargetInfluences[glance]=look;
+        }
+        model.rotation.z=baseTilt+(moving?.13*Math.sin(walk*24):
+          activity==='scratch'?.035*Math.sin(age*23)+.018*Math.sin(age*7):
+          activity==='shake'?.03*Math.sin(age*19):
+          activity==='look'?.015*Math.sin(age*2.4):
+          mode==='forage'||activity==='sniff'?.082*Math.sin(age*13):.034*breath);
       }
     };
   }

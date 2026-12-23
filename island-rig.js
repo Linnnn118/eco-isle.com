@@ -545,10 +545,10 @@ window.IslandRig=(()=>{
       let stroke=swing*(1-smooth(u,.55,.85));
       if(planting){scoop=0;stroke=0;}
       if(planting)grip=u>=0&&u<1?smooth(u,.04,.15)*(1-smooth(u,.82,.95)):0;
-      const plantWork=planting?work:0,crouch=plantWork;
+      const plantWork=planting?work:0,crouch=window.photoPose?.pose==='bend'?.8:plantWork;
       const lift=grip*(.84+.33*Math.sin(3.14*smooth(u,0,.35))- .52*stroke+.31*scoop)*(planting?1.14:1);
       const pat=planting?Math.max(0,Math.sin(Math.PI*3*T.MathUtils.clamp((u-.16)/.6,0,1)))**2*(1-smooth(u,.8,.95)):0;
-      const breath=Math.sin(t*2.4),wave=preview?smooth(Math.cos(t*.84),.15,.79):0;
+      const breath=Math.sin(t*2.4),wave=window.photoPose?.pose==='wave'?1:preview?smooth(Math.cos(t*.84),.15,.79):0;
       uniforms.smile.value=wave*.84+(.085+.072*breath+.19*Math.max(0,Math.sin(t*1.55))**6)*(1-grip);
       const breeze=Math.sin(t*1.74)+.35*Math.sin(t*2.37+1.3);
       uniforms.wind.value=breeze;
