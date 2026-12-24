@@ -6,6 +6,8 @@ window.Wardrobe=(()=>{
     face:['配饰',['none','不佩戴',0,'#eee6d3'],['round','玳瑁圆镜',5,'#725240'],['sun','琥珀墨镜',8,'#a67b42'],['daisy','小雏菊',3,'#fff4c3'],['twig','新芽',4,'#89ad54']],
     bag:['背包',['leather','栗色皮包',0,'#ad7550'],['pine','松林背包',5,'#436e59'],['plum','梅子背包',5,'#925667'],['scope','观鸟望远镜',12,'#405662']]
   };
+  const souvenirHats=[['mistHat','雾蓝雨帽',4,'#82b6cd'],['snowHat','霜白冬帽',4,'#e6e8df'],['honeyHat','蜜糖金帽子',4,'#e6a449']];
+  catalog.hat.push(...souvenirHats);
   const knits=[['cranberry','莓果红','#ab3936'],['fir','冷杉绿','#2b6356'],['night','暮蓝','#344b79']];
   const tabs=Object.keys(catalog),list=key=>catalog[key].slice(1);
   function read(value){
@@ -245,7 +247,7 @@ window.Wardrobe=(()=>{
       b.onclick=()=>onpick(id);return b;
     }));
   }
-  const giftNames={
+  const giftNames={mistHat:'雾蓝雨帽',snowHat:'霜白冬帽',honeyHat:'蜜糖金帽子',
     noel:'费尔岛毛衣（莓果红、冷杉绿、暮蓝）',pleat:'松林绿百褶裙',berry:'山莓红围巾',fern:'蕨绿马甲',sail:'海盐蓝水手服',
     brick:'枫叶红探险帽',violet:'紫藤色探险帽',sea:'海岸蓝探险帽',round:'玳瑁色圆框眼镜',sun:'琥珀色墨镜',
     daisy:'白色雏菊发饰',twig:'嫩绿新芽发饰',pine:'松林绿背包',plum:'梅紫色背包',scope:'深灰色观鸟望远镜'
@@ -261,11 +263,17 @@ window.Wardrobe=(()=>{
     const result=[];
     for(const sp of records){
       if(!milestones[sp.stars]?.includes(++counts[sp.stars]))continue;
-      const gift=gifts.find(([key,,cost])=>stars(rank(cost)).length===sp.stars&&!donors.has(key));
+      const gift=gifts.find(([key,,cost])=>!souvenirHats.some(row=>row[0]===key)&&stars(rank(cost)).length===sp.stars&&!donors.has(key));
       if(!gift)continue;
       const [key,name]=gift;
       donors.set(key,sp);
       result.push({id:sp.id,key,color:gift[3],kind:tabs.find(k=>list(k).includes(gift)),text:"★".repeat(sp.stars)+' '+sp.name+' 赠送「'+giftNames[key]+'」'});
+    }
+    for(const [key,name,,color] of souvenirHats){
+      const sp=records.find(r=>r.id===api?.state?.weatherGifts?.[key]);
+      if(!sp)continue;
+      donors.set(key,sp);
+      result.push({id:sp.id,key,color,kind:'hat',text:sp.name+' 赠送「'+name+'」'});
     }
     return result;
   }

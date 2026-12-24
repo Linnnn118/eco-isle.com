@@ -234,7 +234,7 @@
       const hare=shape==='hare',hedge=shape==='hedgehog',badger=shape==='badger',weasel=shape==='weasel';
       // Longitudinal sections: x, centre height, vertical and lateral radii.
       const sections=weasel?
-        [[-1.0,.3,.004,.004],[-.84,.23,.055,.05],[-.64,.225,.083,.075],[-.46,.24,.108,.10],[-.29,.235,.127,.11],[0,.23,.108,.093],[.18,.27,.115,.10],[.30,.35,.095,.084],[.385,.39,.105,.096],[.48,.375,.071,.069],[.56,.357,.026,.03]]:
+        [[-1.0,.30,.004,.004],[-.87,.26,.042,.037],[-.71,.233,.064,.056],[-.55,.231,.082,.074],[-.40,.238,.096,.088],[-.29,.235,.127,.11],[0,.23,.108,.093],[.18,.27,.115,.10],[.30,.35,.095,.084],[.385,.39,.105,.096],[.48,.375,.071,.069],[.56,.357,.026,.03]]:
         hare?[[-.51,.31,.008,.008],[-.43,.31,.17,.126],[-.26,.32,.224,.166],[-.06,.315,.187,.141],[.09,.333,.16,.119],[.16,.46,.113,.099],[.25,.521,.15,.129],[.351,.49,.119,.108],[.445,.445,.04,.046]]:
         hedge?[[-.475,.235,.008,.008],[-.39,.25,.16,.15],[-.205,.27,.215,.197],[.005,.26,.204,.18],[.16,.241,.158,.145],[.25,.21,.113,.111],[.34,.175,.077,.072],[.457,.144,.022,.026]]:
         [[-.56,.29,.008,.008],[-.47,.31,.15,.13],[-.29,.316,.193,.174],[-.04,.302,.175,.154],[.15,.30,.17,.15],[.28,.30,.146,.14],[.39,.295,.132,.128],[.50,.266,.112,.112],[.585,.235,.073,.078],[.64,.222,.040,.046]];
@@ -700,8 +700,43 @@
       }
       glance=mesh.morphAttributes.position.push(new T.Float32BufferAttribute(delta,3))-1;
     }
+    // Weasel tail: a lateral swish and a vertical curl, both weighted along the
+    // tail so the base stays anchored to the rump while the tip bends freely.
+    let tailSway=-1,tailCurl=-1;
+    if(shape==='weasel'){
+      const sway=new Float32Array(positions.length),curl=new Float32Array(positions.length);
+      for(let i=0;i<positions.length;i+=3){
+        const x=positions[i];
+        const sw=T.MathUtils.smoothstep(-x,.34,.98), cu=T.MathUtils.smoothstep(-x,.36,.98);
+        const sw2=sw*sw, cu2=cu*cu;
+        sway[i]=.075*sw2;
+        sway[i+1]=.028*sw2;
+        sway[i+2]=.34*sw*Math.sqrt(sw);
+        curl[i]=.055*cu2;
+        curl[i+1]=.32*cu*Math.sqrt(cu);
+      }
+      tailSway=mesh.morphAttributes.position.push(new T.Float32BufferAttribute(sway,3))-1;
+      tailCurl=mesh.morphAttributes.position.push(new T.Float32BufferAttribute(curl,3))-1;
+    }
+    // Draw the muzzle and feet under the spines, keeping the back rounded.
+    let curlUp=-1;
+    if(shape==='hedgehog'){
+      const delta=new Float32Array(positions.length);
+      for(let i=0;i<positions.length;i+=3){
+        const x=positions[i],y=positions[i+1],z=positions[i+2];
+        const head=T.MathUtils.smoothstep(x,.12,.36);
+        const foot=1-T.MathUtils.smoothstep(y,.045,.16);
+        delta[i]=-.19*x-.112*head-.15*foot*x;
+        delta[i+1]=.082*foot-.093*head+.055*T.MathUtils.smoothstep(y,.16,.44);
+        delta[i+2]=z*(.09-.21*foot);
+      }
+      curlUp=mesh.morphAttributes.position.push(new T.Float32BufferAttribute(delta,3))-1;
+    }
     const animal=new T.Mesh(mesh,coat);
+    if(curlUp>=0)animal.userData.curlUp=curlUp;
     if(glance>=0)animal.userData.glance=glance;
+    if(tailSway>=0)animal.userData.tailSway=tailSway;
+    if(tailCurl>=0)animal.userData.tailCurl=tailCurl;
     if(headMarker){animal.userData.headMarker=headMarker;animal.userData.headQuat=headMarkerQuat;}
     if(tongueTip){animal.userData.tongueTip=tongueTip;animal.userData.tongueQuat=tongueQuat;}
     if(number===34)animal.userData.arcLength=parts[0][0].userData.arcLength;
@@ -733,11 +768,12 @@
     geometry.setAttribute('position',positions);
     geometry.setAttribute('slot',new T.Float32BufferAttribute(slots,1));
     const anchors=models.map(model=>model.userData.discoveryAnchor);
-    const groupLeaders=models.map((model,i)=>!['SHW007','SHW008','SHW009'].includes(model.name)||models.findIndex(m=>m.name===model.name)===i);
+    
     function followAnimals(night=false){
       animalNight.value=Number(night);
       for(const [index,anchor] of anchors.entries()){
-        const active=groupLeaders[index]&&models[index].userData.islandActive!==false&&models[index].visible;
+        const owner=models[index].userData.glowOwner||models[index].userData;
+        const active=(owner.visitGlow||(owner.behaviorGlow&&!models[index].userData.glowOwner))&&models[index].userData.islandActive!==false&&models[index].visible;
         const height=active?anchor.y+.04:-1000;
         for(let i=0;i<count;i++)positions.setXYZ(index*count+i,anchor.x,height,anchor.z);
       }
@@ -746,7 +782,7 @@
     followAnimals();
     const material=new T.ShaderMaterial({
       transparent:true,depthWrite:false,blending:T.NormalBlending,
-      depthTest:false,uniforms:{clock,animalNight},vertexShader:`
+      depthTest:true,uniforms:{clock,animalNight},vertexShader:`
         attribute float slot;
         uniform float clock;
         uniform float animalNight;
@@ -756,7 +792,7 @@
           float t=fract(clock*.24+seed/15.);
           float a=seed*2.39996+clock*.17;
           float radius=mix(.055,.115,fract(seed*.6180339));
-          vec3 offset=vec3(cos(a)*radius,t*.58,sin(a)*radius);
+          vec3 offset=vec3(cos(a)*radius,t*.96,sin(a)*radius);
           vec4 eye=modelViewMatrix*vec4(position+offset,1.);
           float d=length(eye.xyz);
           float fadeIn=smoothstep(0.,.18,t);
@@ -808,6 +844,36 @@
     return order.slice(0,3+(hash01(seed+11.7)>.5?1:0));
   }
 
+  // Dedicated weasel tail motion. Running and stalking carry a low travelling
+  // wag; an alert animal holds a slow curl; a hidden one tucks the tail close.
+  function animateWeaselTail(model,age,phase,mode,moving){
+    const sway=model.userData.tailSway,curl=model.userData.tailCurl;
+    if(sway===undefined||curl===undefined)return;
+    const influence=model.morphTargetInfluences;
+    if(['hide','shelter','hibernate'].includes(mode)){
+      influence[sway]=.018*Math.sin(age*1.6+phase);
+      influence[curl]=-.14+.02*Math.sin(age*2.1+phase);
+      return;
+    }
+    const still=!moving&&['alert','bask','coil','ambush','tuck','roost','hang','bathe','peck','graze','breed'].includes(mode);
+    if(still){
+      const calm=mode==='alert'||mode==='bask';
+      influence[sway]=(calm?.05:.03)*Math.sin(age*1.25+phase);
+      influence[curl]=(calm?.34:.22)+(calm?.18:.12)*Math.sin(age*(calm?.62:.9)+phase);
+      return;
+    }
+    if(moving||['hunt','forage','stalk','active','rain-active'].includes(mode)){
+      const pace=mode==='stalk'?.5:mode==='hunt'?1:mode==='forage'?.78:.86;
+      const freq=(5.2+2.3*pace)*(moving?1:.55);
+      const amp=(moving?.25:.10)*(mode==='stalk'?.72:mode==='hunt'?1.08:.92);
+      influence[sway]=amp*(Math.sin(age*freq+phase)+.16*Math.sin(age*freq*1.83+phase*2.1));
+      influence[curl]=.09+.055*Math.sin(age*freq*.5+phase)+.025*Math.sin(age*freq*1.27);
+      return;
+    }
+    influence[sway]=.07*Math.sin(age*1.7+phase);
+    influence[curl]=.15+.10*Math.sin(age+phase);
+  }
+
   window.animateResident=animateResident;
   function animateResident(model,item,{ground,waterDistance,partners,trees,roof=false,clearPath}){
     const surface=item.surface;
@@ -844,6 +910,7 @@
     return (time,mode,state={})=>{
       if(time<=0)return;
       const dt=Math.min(.08,Math.max(0,time-previous));
+      if(model.userData.curlUp!==undefined)model.morphTargetInfluences[model.userData.curlUp]=mode==='hibernate'?.94+.04*Math.sin(time*1.3):0;
       if(hare){model.morphTargetInfluences[1]=0;model.morphTargetInfluences[2]=0;}
       previous=time;
       age+=dt*(mode==='shelter'?.55:1);
@@ -868,7 +935,7 @@
         const hopBack=Math.max(hopOut+1.2,branchSpan-(1.0+hash01(cycles*2.27+flockIndex*1.41+8.2)*1.45));
         const t=hop?T.MathUtils.smoothstep(cycle,hopOut,hopOut+.31)-T.MathUtils.smoothstep(cycle,hopBack,hopBack+.34):0;
         const hopHeight=Math.sin(Math.PI*t);
-        const travel=.145+hash01(cycles*4.17+flockIndex*2.63+3.4)*.085;
+        const travel=.095+hash01(cycles*4.17+flockIndex*2.63+3.4)*.052;
         model.position.set(home.x+Math.cos(baseYaw)*t*travel,home.y+hopHeight*.12,home.z-Math.sin(baseYaw)*t*travel);
         model.rotation.y=baseYaw;
         const act=branchSeq[Math.min(branchSeq.length-1,Math.floor(cycle/branchSpan*branchSeq.length))];
@@ -963,17 +1030,27 @@
         return;
       }
       if(stationary.has(mode)){
-        model.position.copy(mode==='roost'&&model.userData.roostPerch||home);
+        const hiding=['shelter','hide','hibernate'].includes(mode)||(mode==='alert'&&!!model.userData.hideAlert);
+        // Tucked-away animals sit at the shelter site the world picked, so the
+        // cover geometry and the body always agree.
+        const station=(hiding&&model.userData.hideHome)||(mode==='roost'&&model.userData.roostPerch)||home;
+        model.position.copy(station);
         model.rotation.set(0,model.rotation.y,baseTilt);
         if(bird){
-          const action=mode==='graze'?'inspect':mode;
+          const action=mode==='graze'?'inspect':(mode==='hide'||mode==='hibernate')?'shelter':mode;
           model.userData.poseBird({time:age+phase,moving:false,distance:0,action});
         }else{
           const breathe=Math.sin(age*(mode==='breed'?5:2)+phase);
-          model.morphTargetInfluences[0]=mode==='hibernate'?0:item.shape==='hare'?.16*breathe+.72*Math.max(0,Math.sin(age*3.8+phase))**14:breathe*.13;
+          // Hibernation is slow, not frozen: a shallow breath and an occasional
+          // head/ear twitch make the hidden animal feel alive.
+          if(mode==='hibernate')model.morphTargetInfluences[0]=.022*Math.sin(age*1.25+phase)+.008*Math.sin(age*3.1+phase);
+          else if(hiding)model.morphTargetInfluences[0]=.055*Math.sin(age*1.7+phase);
+          else model.morphTargetInfluences[0]=item.shape==='hare'?.16*breathe+.72*Math.max(0,Math.sin(age*3.8+phase))**14:breathe*.13;
           const glance=model.userData.glance;
-          if(glance!==undefined)model.morphTargetInfluences[glance]=mode==='alert'?.3*Math.sin(age*1.1+phase):mode==='bask'?.12*Math.sin(age*.6+phase):0;
-          model.rotation.z=baseTilt+(mode==='graze'?.09+.04*Math.sin(age*9):mode==='alert'?.055*Math.sin(age*1.7):0);
+          if(glance!==undefined)model.morphTargetInfluences[glance]=hiding?.16*Math.sin(age*.85+phase):mode==='alert'?.3*Math.sin(age*1.1+phase):mode==='bask'?.12*Math.sin(age*.6+phase):0;
+          model.rotation.z=baseTilt+(hiding?.02*Math.sin(age*1.45+phase):mode==='graze'?.09+.04*Math.sin(age*9):mode==='alert'?.055*Math.sin(age*1.7):0);
+          if(model.userData.tailSway!==undefined)animateWeaselTail(model,age,phase,mode,false);
+          else if(model.userData.glance===undefined&&!bird&&hiding)model.rotation.x=.012*Math.sin(age*1.1+phase);
         }
         return;
       }
@@ -1106,6 +1183,7 @@
           }
           model.morphTargetInfluences[glance]=look;
         }
+        animateWeaselTail(model,age,phase,mode,moving);
         model.rotation.z=baseTilt+(moving?.13*Math.sin(walk*24):
           activity==='scratch'?.035*Math.sin(age*23)+.018*Math.sin(age*7):
           activity==='shake'?.03*Math.sin(age*19):

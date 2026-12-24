@@ -259,12 +259,49 @@
     ring(geoKey, color, position, radius, height, opts = {}) {
       this.solid(geoKey, color, position, new T.Vector3(radius, height, radius), null, opts);
     }
+    // Keep typed instance data for unchanged sites, not thousands of JS matrices.
+    pack(){
+      const parts=[];
+      for(const [key,b] of this.buckets){
+        const n=b.items.length,m=new Float32Array(n*16),c=new Float32Array(n*3);
+        for(let i=0;i<n;i++){
+          b.items[i].matrix.toArray(m,i*16);
+          b.items[i].color.toArray(c,i*3);
+        }
+        parts.push({key,geoKey:b.geoKey,matKey:b.matKey,receive:b.receive,n,m,c});
+      }
+      return parts;
+    }
+    append(parts){
+      for(const part of parts){
+        const n=Math.min(part.n,this.cap-this.count);
+        if(n<=0)break;
+        let b=this.buckets.get(part.key);
+        if(!b){
+          b={geoKey:part.geoKey,matKey:part.matKey,receive:part.receive,items:[]};
+          this.buckets.set(part.key,b);
+        }
+        (b.blocks??=[]).push({part,n});
+        b.packed=(b.packed||0)+n;
+        this.count+=n;
+      }
+    }
     finalize(root) {
       for (const bucket of this.buckets.values()) {
         const geo = geos[bucket.geoKey] || geos[branchKey(bucket.geoKey)];
         const material = materials[bucket.matKey] || materials.solid;
-        if (!geo || !bucket.items.length) continue;
-        const mesh = new T.InstancedMesh(geo, material, bucket.items.length);
+        const count=bucket.items.length+(bucket.packed||0);
+        if (!geo || !count) continue;
+        const mesh = new T.InstancedMesh(geo, material, count);
+        if(bucket.blocks){
+          mesh.instanceColor=new T.InstancedBufferAttribute(new Float32Array(count*3),3);
+          let offset=bucket.items.length;
+          for(const {part,n} of bucket.blocks){
+            mesh.instanceMatrix.array.set(n===part.n?part.m:part.m.subarray(0,n*16),offset*16);
+            mesh.instanceColor.array.set(n===part.n?part.c:part.c.subarray(0,n*3),offset*3);
+            offset+=n;
+          }
+        }
         for (let i = 0; i < bucket.items.length; i++) {
           mesh.setMatrixAt(i, bucket.items[i].matrix);
           mesh.setColorAt(i, bucket.items[i].color);
@@ -629,7 +666,7 @@
         const p = start.clone().lerp(end, u);
         p.y += Math.max(.022, h * .004);
         const dx = end.x - start.x, dz = end.z - start.z;
-        site.perches.push({ x: p.x, y: p.y, z: p.z, dx, dz, code: site.code || 0, treeX: site.x, treeZ: site.z });
+        site.perches.push({ shelter: start.clone().lerp(end,.84), x: p.x, y: p.y, z: p.z, dx, dz, code: site.code || 0, treeX: site.x, treeZ: site.z });
       }
       if(ctx.ice){
         const lift=new T.Vector3(0,h*.008,0);
@@ -680,7 +717,7 @@
         if (site.perches) {
           const p = start.clone().lerp(end, .58);
           p.y += Math.max(.020, h * .005);
-          site.perches.push({ x: p.x, y: p.y, z: p.z, dx: end.x - start.x, dz: end.z - start.z, code: site.code || 0, treeX: site.x, treeZ: site.z });
+          site.perches.push({ shelter: start.clone().lerp(end,.84), x: p.x, y: p.y, z: p.z, dx: end.x - start.x, dz: end.z - start.z, code: site.code || 0, treeX: site.x, treeZ: site.z });
         }
         for (const s of [.24,.4,.57,.72,.86,.99]) {
           const c = start.clone().lerp(end, s);
@@ -711,6 +748,7 @@
     const scale = Math.max(.55, Math.min(1.25, Number(site.scale) || 1));
     const h = between(rng, cfg.height[0], cfg.height[1]) * scale;
     const width = between(rng, cfg.width[0], cfg.width[1]) * scale;
+    site.shelterRadius = width*.38;
     const stemCount = ({ upright: 4, round: 4, spreading: 5, arching: 4, large: 5, arch: 4 })[cfg.shape] || 4;
     const clusters = [];
     for (let k = 0; k < stemCount; k++) {

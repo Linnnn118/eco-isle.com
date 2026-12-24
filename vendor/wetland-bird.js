@@ -527,7 +527,8 @@
       const preen = localAction === 'preen';
       const call = localAction === 'call';
       const cold=localAction==='huddle',sleep=localAction==='roost';
-      const tuck=cold||localAction==='tuck'||localAction==='roost'||localAction==='shelter';
+      const tucked=localAction==='shelter'||localAction==='hide'||localAction==='hibernate';
+      const tuck=cold||localAction==='tuck'||localAction==='roost'||tucked;
       const bathe=localAction==='bathe';
       const hang=localAction==='hang';
       const look=localAction==='look';
@@ -538,14 +539,15 @@
       const feedingDepth = foragesLow ? nod * (wader ? .12 : .081) : 0;
       const happyBounce = !airborne && !tuck && !preen && (localAction === 'tilt' || localAction === 'inspect')
         ? .012 * Math.pow(Math.max(0, Math.sin(t * 2.25)), 6) : 0;
-      torso.position.y = -feedingDepth + .007 * Math.sin(t * 3) + happyBounce;
+      torso.position.y = -feedingDepth + .007 * Math.sin(t * 3) + happyBounce +
+        (bathe ? .032 * Math.pow(Math.max(0, Math.sin(t * 10.5)), 2) : 0);
       // Tits feed upside-down beneath a twig: rotate the torso around the feet.
       pivot.rotation.z=hang?Math.PI+.075*Math.sin(t*2):0;
       pivot.position.y=hang?2*(body.userData.footY||0)/body.scale.y-.012/body.scale.y:0;
-      torso.rotation.z=tuck?-.10:bathe?.10*Math.sin(t*21):shake?.14*Math.sin(t*24):0;
+      torso.rotation.z=tuck?-.10:bathe?.17*Math.sin(t*21):shake?.14*Math.sin(t*24):0;
       const fluffed = localAction === 'bask' || localAction === 'huddle' || localAction === 'roost';
-      torso.scale.set(1 + (fluffed ? .045 : 0) + .006 * Math.sin(t * 2.3),
-        1 + (fluffed ? .035 : 0) + .008 * Math.sin(t * 2.3), 1 + (fluffed ? .045 : 0));
+      torso.scale.set(1 + (fluffed ? .045 : 0) + (bathe ? -.018 : 0) + .006 * Math.sin(t * 2.3),
+        1 + (fluffed ? .035 : 0) + (bathe ? -.02 : 0) + .008 * Math.sin(t * 2.3), 1 + (fluffed ? .045 : 0) + (bathe ? -.018 : 0));
       const balance=idleFlick(t,number);
       const yaw = Number.isFinite(attention) ? attention : Math.sin(t * (look ? 1.15 : 1.6)) * (inspect ? .63 : look ? .92 : .21);
       eye.scale.y = 1 - .94 * Math.max(0, Math.cos(t * 1.73)) ** 48;
@@ -563,6 +565,14 @@
         head.position.y-=sleep?.13:cold?.11:.05;
         if(sleep)eye.scale.y=.075;
         if(cold)torso.position.y-=.12;
+        // Peek out of the leaves now and then: hiding is never a freeze pose.
+        if(tucked){
+          const peek=.5+.5*Math.sin(t*.42+1.1);
+          head.rotation.y=1.68-.82*peek;
+          head.rotation.x-=.10*peek;
+          head.rotation.z+=.10*Math.sin(t*.31+.7)*peek;
+          torso.rotation.y=.035*Math.sin(t*.29+phase);
+        }
       }
       if(call)head.rotation.z+=.26*nod;
       if(hang)head.rotation.z=.30+.28*nod;
@@ -607,7 +617,8 @@
         for (const {side, shoulder} of wings) {
           if (flightWings.length) shoulder.visible = !spreadFlight;
           if (spreadFlight) continue;
-          shoulder.rotation.x = side * (flying||bathe ? .48+.76*Math.sin(t*(bathe?21:26)) :
+          shoulder.rotation.x = side * (bathe ? .56+1.04*Math.sin(t*21) :
+            flying ? .48+.76*Math.sin(t*26) :
             stretch ? .24 + .12 * Math.sin(t * 1.9) : shake ? .065 + .04 * Math.sin(t * 22) :
             (preen ? -.36 : 0) + .038 * Math.sin(t * 3.3));
           shoulder.rotation.y = side * (flying ? -.55 : call ? -.20 * nod : stretch ? -.12 : shake ? -.05 : 0);

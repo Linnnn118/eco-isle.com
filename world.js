@@ -82,7 +82,13 @@
   let terrainGeo, terrainMesh, terrainMaterial, terrainColor;
   let sea, seaUniform;
 
-  let treeRoot, customRoot, animalRoot, cabinRoot, waterRoot, animalDecorRoot;
+  let treeRoot, customRoot, animalRoot, cabinRoot, waterRoot, animalDecorRoot, shelterRoot;
+  const coverSites = [];
+  let coverRevision = 0;
+  const shelterFx = new Map();
+  // Medium rocks are placed inside their cells, so a footprint test on the grid
+  // alone lets the player clip their visible stone. Keep their real circles.
+  const rockObstacles = [];
   const groveCenters=[],plantBodies=new Map();
   function indexPlant(site,r){
     const i=Math.floor(site.x/CELL+currentSize/2),j=Math.floor(site.z/CELL+currentSize/2);
@@ -114,6 +120,7 @@
     cancelGuide();
     cabinModel.open=onFoot;
     treeRoot.visible=customRoot.visible=animalDecorRoot.visible=false;
+    if(shelterRoot)shelterRoot.visible=false;
 
     roomReturn={walking,x:walk.x,z:walk.z,yaw:walk.yaw,pitch:walk.pitch};
     walking=true;
@@ -134,6 +141,7 @@
   function exitRoom(onFoot=false){
     if(!roomReturn)return;
     treeRoot.visible=customRoot.visible=animalDecorRoot.visible=true;
+    if(shelterRoot)shelterRoot.visible=true;
     const old=roomReturn;
     roomReturn=null;
     lyraActor?.releaseFromPlayer?.(currentNight);
@@ -249,7 +257,8 @@
     cabinRoot = new T.Group();
     waterRoot = new T.Group();
     animalDecorRoot = new T.Group();
-    scene.add(treeRoot, customRoot, animalRoot, cabinRoot, waterRoot, animalDecorRoot);
+    shelterRoot = new T.Group();
+    scene.add(treeRoot, customRoot, animalRoot, cabinRoot, waterRoot, animalDecorRoot, shelterRoot);
     window.world = treeRoot;
   }
 
@@ -517,7 +526,7 @@
     return (1-v)*((1-u)*groundHash(a,b)+u*groundHash(a+1,b))
       +v*((1-u)*groundHash(a,b+1)+u*groundHash(a+1,b+1));
   }
-  function updateTerrain() {
+  function updateTerrain(bounds,live=false) {
     if (!terrainGeo || !currentGrid) return;
     const pos = terrainGeo.attributes.position;
     const col = terrainColor;
@@ -525,7 +534,13 @@
     const frost=new T.Color(0xe8eff0), puddle=new T.Color(0xb2c4c6);
     const wetSand=new T.Color(0xc8bf93);
     const pigment=new T.Color(weather.ground),brushColor=new T.Color();
-    for (let i = 0; i < pos.count; i++) {
+    const scale=SEGMENTS/currentSize;
+    const loX=bounds?Math.max(0,Math.floor((bounds.x0-1)*scale)):0;
+    const hiX=bounds?Math.min(SEGMENTS,Math.ceil((bounds.x1+2)*scale)):SEGMENTS;
+    const loY=bounds?Math.max(0,Math.floor((bounds.y0-1)*scale)):0;
+    const hiY=bounds?Math.min(SEGMENTS,Math.ceil((bounds.y1+2)*scale)):SEGMENTS;
+    for(let row=loY;row<=hiY;row++)for(let colIndex=loX;colIndex<=hiX;colIndex++){
+      const i=row*(SEGMENTS+1)+colIndex;
       const x = pos.getX(i);
       const z = pos.getZ(i);
       sampleSurface(x, z, sampleOut);
@@ -557,11 +572,12 @@
     pos.needsUpdate = true;
     col.needsUpdate = true;
     seaUniform.bed.value.needsUpdate=true;
-    terrainGeo.computeVertexNormals();
+    if(!live)terrainGeo.computeVertexNormals();
   }
 
-  function rebuildLand() {
+  function rebuildLand(bounds) {
     if (!currentGrid || !currentSize) return;
+    if(!bounds||bounds.coast){
     // Chamfer distance to the edited shore, in cells.
     const n=currentSize, bytes=new Uint8Array(n*n*4).fill(255);
     for(let i=0;i<n*n;i++) if(currentGrid[i]!==typeIndex.tidal) bytes[i*4]=0;
@@ -579,14 +595,15 @@
     tex.magFilter=tex.minFilter=T.LinearFilter;
     tex.needsUpdate=true;
     seaUniform.coast.value=tex;
-    updateTerrain();
+    }
+    updateTerrain(bounds);
     rebuildGrove();
     rebuildCustom();
-    rebuildWater();
+    if(!bounds||bounds.water)rebuildWater();
   }
 
   let currentTouched;
-  function setIsland(grid, size, seasonLabel = '春晴',touched=null,plantKinds=null,stackShrub=null,stackGround=null) {
+  function setIsland(grid, size, seasonLabel = '春晴',touched=null,plantKinds=null,stackShrub=null,stackGround=null,bounds=null) {
     currentTouched=touched;
     currentPlantKinds=plantKinds;
     currentStackShrub=stackShrub;
@@ -601,7 +618,7 @@
       initTerrainMesh();
       fitCamera(false);
     }
-    rebuildLand();
+    rebuildLand(sizeChanged||seasonChanged?null:bounds);
     positionCabinIfKnown();
     lyraActor?.refreshRoute();
     updateShadowBounds();
@@ -747,7 +764,41 @@
   }
 
   // ---------- surface water ----------
+  let waterTiles=new Set(),liveWater=null;
+  const wetCells=new Set();
+  function flushWaterStroke(){
+    if(!wetCells.size)return;
+    const n=currentSize;
+    if(!waterMesh)rebuildWater();
+    if(!waterMesh){wetCells.clear();return;}
+    if(!liveWater){
+      const tile=new T.PlaneGeometry(CELL,CELL,4,4).rotateX(-Math.PI/2);
+      liveWater=new T.InstancedMesh(tile,waterMaterial,n*n);
+      liveWater.frustumCulled=false;liveWater.renderOrder=2;liveWater.count=0;
+      waterRoot.add(liveWater);
+    }
+    const field=waterUniform.field.value,bytes=field.image.data;
+    const b={x0:n,x1:0,y0:n,y1:0};
+    for(const i of wetCells){
+      const x=i%n,y=Math.floor(i/n);
+      b.x0=Math.min(b.x0,x);b.x1=Math.max(b.x1,x);b.y0=Math.min(b.y0,y);b.y1=Math.max(b.y1,y);
+      bytes[4*i]=255;bytes[4*i+1]=currentGrid[i]===typeIndex.stream?255:0;
+      bytes[4*i+2]=128;bytes[4*i+3]=currentGrid[i]===typeIndex.paddy?255:0;
+      for(let r=Math.max(0,y-1);r<=Math.min(n-1,y+1);r++)
+        for(let c=Math.max(0,x-1);c<=Math.min(n-1,x+1);c++){
+          const key=r*n+c;
+          if(waterTiles.has(key))continue;
+          waterTiles.add(key);
+          const p=cellCenter(c,r);
+          liveWater.setMatrixAt(liveWater.count++,strokeMatrix.makeTranslation(p.x,0,p.z));
+        }
+    }
+    liveWater.instanceMatrix.needsUpdate=true;field.needsUpdate=true;
+    updateTerrain(b,true);wetCells.clear();
+  }
   function rebuildWater() {
+    if(liveWater){waterRoot.remove(liveWater);liveWater.geometry.dispose();liveWater.dispose();liveWater=null;}
+
     if (!waterRoot || !currentGrid) return;
     if (waterMesh) {
       waterMesh.geometry.dispose();
@@ -759,7 +810,7 @@
     // Linear sampling across cell centres gives both banks and bends one field.
     const data=new Uint8Array(n*n*4),positions=[],indices=[];
     const stream=(x,z)=>x>=0&&z>=0&&x<n&&z<n&&grid[z*n+x]===typeIndex.stream;
-    const tiles=new Set();
+    const tiles=waterTiles=new Set();
     for(let z=0;z<n;z++)for(let x=0;x<n;x++){
       const kind=typeKeys[grid[z*n+x]],i=4*(z*n+x);
       if(!WATER_STYLES[kind])continue;
@@ -815,9 +866,12 @@
           varying vec3 vWorld;
           ${window.PlantArt.waterWave}
           void main(){
-            vec4 f=texture2D(field,position.xz/span+.5);
             vWorld=position;
-            vWorld.y=.01+.06*f.a-.01*f.g+waterWave(position.xz,t);
+            #ifdef USE_INSTANCING
+              vWorld=(instanceMatrix*vec4(position,1.)).xyz;
+            #endif
+            vec4 f=texture2D(field,vWorld.xz/span+.5);
+            vWorld.y=.01+.06*f.a-.01*f.g+waterWave(vWorld.xz,t);
             gl_Position=projectionMatrix*viewMatrix*vec4(vWorld,1.);
           }`,
         fragmentShader: `
@@ -1150,16 +1204,26 @@
         }
       }
     }
-    group.userData.sideWall=halfW;
+    group.userData.sideWall=halfW;group.userData.halfDepth=halfD;
     group.scale.setScalar(st.scale);
     return group;
   }
 
-  const geckoWalls=[];
+  const geckoWalls=[], cottages=[];
+  function hitsCottage(x,z,r){
+    for(const h of cottages){
+      const dx=x-h.x,dz=z-h.z;
+      if(Math.abs(dx*h.c-dz*h.s)<h.w+r && Math.abs(dx*h.s+dz*h.c)<h.d+r)return true;
+    }
+    return false;
+  }
   function rebuildCustom() {
-    geckoWalls.length=0;
+    geckoWalls.length=0;cottages.length=0;rockObstacles.length=0;
     if (!customRoot || !currentGrid) return;
+    // Supports have a separate lifetime, ending at the next resident layout.
+    for(const fixture of perches.values())customRoot.remove(fixture);
     clearGroup(customRoot);
+    for(const fixture of perches.values())customRoot.add(fixture);
     speciesRoot = null;
     ensureLampMaterials();
     lampLights=[];
@@ -1352,6 +1416,7 @@
             r.rotation.y = i * 1.3;
             r.castShadow = true;
             add(r, px, heightAt(px, pz) + .19 + i * .05, pz,i*1.3);
+            rockObstacles.push({mesh:r,x:px,z:pz,r:Math.max(.16,Math.max(r.scale.x,r.scale.z)*.61)});
           }
         }
         if (false && groundcover >= 1) {
@@ -1396,6 +1461,7 @@
             rock.rotation.y = x + y + i;
             rock.castShadow = true;
             add(rock, px, heightAt(px, pz) + .12, pz);
+            rockObstacles.push({mesh:rock,x:px,z:pz,r:Math.max(.16,Math.max(rock.scale.x,rock.scale.z)*.58)});
           }
         } else if (k === idx.deadwood) {
           const turn=-.5+((x*7+y*3)%10)/10;
@@ -1424,6 +1490,7 @@
         } else if (k === idx.house) {
           if(houseAnchors.has(y*n+x)){
             const hut=add(villageHouse(x+y),wx,y0,wz,((x+y)%3-1)*.09);
+            cottages.push({x:wx,z:wz,c:Math.cos(hut.rotation.y),s:Math.sin(hut.rotation.y),w:hut.userData.sideWall*hut.scale.x+.26,d:hut.userData.halfDepth*hut.scale.z+.84});
             for(const side of [-1,1]){
               const point=hut.localToWorld(new T.Vector3(side*(hut.userData.sideWall+.003),1.04,.61));
               geckoWalls.push({point,yaw:hut.rotation.y+side*Math.PI/2,house:true});
@@ -1501,10 +1568,10 @@
     // A fine layer of grass blades gives the meadow a dense, hand-painted texture.
     const bladeGeo = geo('blade', () => new T.ConeGeometry(.5, 1, 3));
     const bladeMat = mat('blade', 0xffffff);
-    const maxBlades = Math.min(18000,n*n*2);
+    const maxBlades = Math.min(28000,n*n*6);
     window.PlantArt?.bendLeaves?.(bladeMat);
     const blades = new T.InstancedMesh(bladeGeo, bladeMat, maxBlades);
-    blades.castShadow = true;
+    blades.castShadow = false;
     blades.receiveShadow = true;
     blades.frustumCulled = false;
     const dummy = new T.Object3D();
@@ -1517,14 +1584,15 @@
         let amount = 0;
         if(name==='bare'){
           const near=[-1,1,-n,n].some(offset=>typeKeys[currentGrid[y*n+x+offset]]==='grass');
-          if(near)amount=6;
-        }else if(name==='grass'&&!currentTouched?.[y*n+x])amount=2;
+          amount=near?6:3;
+        }else if(name==='grass'&&!currentTouched?.[y*n+x])amount=5;
         else if(name==='grass'||name==='flower')amount=4;
         else if (name === 'saltmarsh') amount = 2;
         else if (name === 'groundcover') amount = 1;
         else if (name === 'vine') amount = 1;
         else if (name === 'shrub' || name === 'broadleaf' || name === 'mixed' || name === 'bamboo' || name === 'oldtree') amount = 1;
         else if (name === 'dryfarm' || name === 'paddy') amount = 1;
+        amount=Math.min(amount,Math.floor((y*n+x+1)*maxBlades/(n*n))-Math.floor((y*n+x)*maxBlades/(n*n)));
         for (let i = 0; i < amount && bladeCount < maxBlades; i++) {
           const wx0 = -n * CELL / 2 + (x + .5) * CELL;
           const wz0 = -n * CELL / 2 + (y + .5) * CELL;
@@ -1533,7 +1601,7 @@
           const px = wx0 + ((a - Math.floor(a)) - .5) * CELL * .86;
           const pz = wz0 + ((b - Math.floor(b)) - .5) * CELL * .86;
           if(name==='bare'&&(heightAt(px,pz)<.038||drift(px*2,pz*2)<.37))continue;
-          const h=name==='bare'?.045+.085*drift(px,pz):(name==='grass'&&!currentTouched?.[y*n+x] ? .065 : .18) + ((x * 5 + y * 3 + i) % 7) * .015;
+          const h=name==='bare'?.075+.093*drift(px,pz):(name==='grass'&&!currentTouched?.[y*n+x] ? .107 : .18) + ((x * 5 + y * 3 + i) % 7) * .015;
           dummy.position.set(px, heightAt(px, pz) + h * .5, pz);
           dummy.scale.set(.035, h, .035);
           dummy.rotation.set(0,(x+i)*.7,.34*Math.sin(y*2+x+i));
@@ -1648,7 +1716,9 @@
   // Tree crowns, shrubs and every ground plant live in one replaceable layer.
   // That way a weather/season change can recolour the vegetation without
   // clearing the houses, lamps or animal perches in customRoot.
+  let plantCache=new Map();
   function buildSpeciesLayer() {
+    coverSites.length=0; coverRevision++;
     if (speciesRoot) {
       if (speciesRoot.parent) speciesRoot.parent.remove(speciesRoot);
       clearGroup(speciesRoot);
@@ -1660,11 +1730,34 @@
     const ctx = window.PlantArt.makeContext(climate);
     const builder = window.PlantArt.createBuilder();
     const understoryBuilder = window.PlantArt.createBuilder(500000);
-    for (const site of canopyTreeSites) {
-      site.perches = [];
-      window.PlantArt.addTree(builder, site, ctx);
+    const nextCache=new Map();
+    function reuse(key,target,make,site){
+      if(target.count>=target.cap)return;
+      key=currentSeason+'|'+climate.preset+'|'+climate.fall+'|'+key;
+      let record=plantCache.get(key);
+      if(!record){
+        const part=window.PlantArt.createBuilder();
+        make(part);
+        record={parts:part.pack(),perches:site?.perches,radius:site?.shelterRadius};
+      }else if(site){
+        if(record.perches)site.perches=record.perches;
+        if(record.radius)site.shelterRadius=record.radius;
+      }
+      nextCache.set(key,record);
+      target.append(record.parts);
     }
-    for (const site of canopyShrubSites) window.PlantArt.addShrub(builder, site, ctx);
+    function woody(target,site,tree){
+      const key=[tree?'tree':'shrub',site.code,site.seed,site.x,site.y,site.z,site.scale,site.old].join('/');
+      reuse(key,target,part=>tree?window.PlantArt.addTree(part,site,ctx):window.PlantArt.addShrub(part,site,ctx),site);
+    }
+    function groundPlant(target,code,type,x,y,z){
+      reuse([type,code,x,y,z].join('/'),target,part=>window.PlantArt.addGroundPlant(part,code,type,x,y,z,ctx));
+    }
+    for(const site of canopyTreeSites){
+      site.perches=[];
+      woody(builder,site,true);
+    }
+    for(const site of canopyShrubSites)woody(builder,site,false);
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
       const i = y * n + x;
       const type = typeKeys[currentGrid[i]];
@@ -1675,7 +1768,8 @@
       let baseY = Math.max(heightAt(wx, wz), SEA_LEVEL + .015);
       if (type === 'paddy') baseY = Math.max(heightAt(wx, wz), WATER_STYLES.paddy.y - .012);
       else if (type === 'aquatic') baseY = WATER_STYLES.aquatic.y;
-      window.PlantArt.addGroundPlant(builder, code, type, wx, baseY, wz, ctx);
+      coverSites.push({kind:type,x:wx,z:wz});
+      groundPlant(builder,code,type,wx,baseY,wz);
     }
 
     // Understory sites are placed in the gaps between trunks, then smaller
@@ -1729,17 +1823,20 @@
       const code = stackShrub[i];
       if (!code) continue;
       const p = shrubPoint(i);
-      window.PlantArt.addShrub(understoryBuilder, {
+      const underShrub = {
         x: p.x, y: heightAt(p.x, p.z), z: p.z, code,
         seed: ((Math.imul(i + 1, 2654435761) ^ 0x9e3779b9) >>> 0),
-        scale: .82, understory: true,
-      }, ctx);
+        scale: .82, understory: true, kind:"shrub"
+      };
+      woody(understoryBuilder,underShrub,false);
+      coverSites.push(underShrub);
     }
     for (let i = 0; i < n * n; i++) {
       const code = stackGround?.[i] || (typeKeys[currentGrid[i]]==='leaf'?37:0);
       if (!code) continue;
       if (code === 37) {
         const center=cellPoint(i),tree=treeAtCell(i);
+        coverSites.push({kind:"leaf",x:center.x+(tree ? .30 : 0),z:center.z});
         for(let j=0;j<56;j++){
           const seed=i*117+j*13,a=hash01(seed+.37)*6.283;
           const dx=(hash01(seed+3)-.5)*1.14,dz=(hash01(seed+7)-.5)*1.14;
@@ -1766,11 +1863,13 @@
       const type = window.PlantArt.categoryForCode(code);
       if (!type) continue;
       const p = groundPoint(i);
-      window.PlantArt.addGroundPlant(understoryBuilder, code, type, p.x, heightAt(p.x, p.z), p.z, ctx);
+      coverSites.push({kind:type,x:p.x,z:p.z});
+      groundPlant(understoryBuilder,code,type,p.x,heightAt(p.x,p.z),p.z);
     }
     speciesRoot = new T.Group();
     speciesRoot.name = 'Species vegetation';
     customRoot.add(speciesRoot);
+    plantCache=nextCache;
     builder.finalize(speciesRoot);
     understoryBuilder.finalize(speciesRoot);
     // Local clusters only. Soft, tapered shafts fade above the canopy and at ground level.
@@ -2144,13 +2243,15 @@
     // bough therefore continues outward as a horizontal landing twig so both
     // the home seat and the hop landing are physically supported.
     const outward = new T.Vector3(plan.dx, 0, plan.dz);
-    const extStart = p2.clone().addScaledVector(outward, .03);
+    const extStart = p2.clone().addScaledVector(outward, -.08);
     extStart.y = plan.y - .026;
     const extEnd = p2.clone().addScaledVector(outward, .38);
-    extEnd.y = plan.y - .018;
+    extEnd.y = plan.y - .0133;
     supportStick(group, extStart, extEnd, .026);
+    const footSeat=new T.Vector3(plan.x,plan.y-.016,plan.z);
+    supportStick(group,footSeat.clone().addScaledVector(side,-.082),footSeat.clone().addScaledVector(side,.082).setY(plan.y-.0082),.016);
     supportStick(group, extStart.clone().lerp(extEnd, .35),
-      extStart.clone().lerp(extEnd, .35).addScaledVector(side, .06).add(new T.Vector3(0, .04, 0)), .015);
+      extStart.clone().lerp(extEnd, .35).addScaledVector(side, .06).add(new T.Vector3(0, -.026, 0)), .015);
     const q = p1.clone().lerp(p2, .86);
     supportStick(group, q, q.clone().addScaledVector(side, .060).add(new T.Vector3(0, .020, 0)), .017);
     supportStick(group, q, q.clone().addScaledVector(side, -.050).add(new T.Vector3(0, .016, 0)), .014);
@@ -2243,6 +2344,7 @@
     const footY = groundY + (bush ? 1.42 : 2.08 + .15 * Math.sin(item.yaw || 0));
     const group = perchGroup(item.id + ':fallback');
     const p0 = new T.Vector3(baseX, footY - .78, baseZ);
+    if(bush)supportStick(group,new T.Vector3(baseX,groundY-.04,baseZ),p0,.098);
     const p2 = new T.Vector3(tip.x, footY - .031, tip.z);
     const p1 = p0.clone().lerp(p2, .60);
     p1.y = Math.max(p0.y + .10, Math.min(p2.y - .12, footY - .34));
@@ -2250,8 +2352,8 @@
     supportStick(group, p1, p2, .065);
     const side = new T.Vector3(-tip.dz, 0, tip.dx);
     const outward = new T.Vector3(tip.dx, 0, tip.dz);
-    const extStart = p2.clone().addScaledVector(outward, .045); extStart.y = footY - .033;
-    const extEnd = p2.clone().addScaledVector(outward, .34); extEnd.y = footY - .036;
+    const extStart = p2.clone().addScaledVector(outward, -.045); extStart.y = footY - .056;
+    const extEnd = p2.clone().addScaledVector(outward, .34); extEnd.y = footY - .0286;
     supportStick(group, extStart, extEnd, .056);
     supportStick(group, p1, p1.clone().addScaledVector(side, .16).add(new T.Vector3(0, .16, 0)), .032);
     for (let i = 0; i < 4; i++) {
@@ -2553,11 +2655,236 @@
     return null;
   }
 
+  // Resolve once per habitat/phase. Never build scenery for a hiding pose.
+  // Index nearby stones once per landscape, including the small paired stones.
+  const reservedCover=new Set();
+  let stoneRevision=-1;
+  function indexStoneGaps(){
+    if(stoneRevision===coverRevision)return;
+    stoneRevision=coverRevision;
+    const bins=new Map(),key=(x,z)=>Math.floor(x/3)+','+Math.floor(z/3);
+    for(const o of rockObstacles){
+      const k=key(o.x,o.z);
+      if(!bins.has(k))bins.set(k,[]);
+      bins.get(k).push(o);
+      o.mesh?.updateMatrixWorld(true);
+    }
+    for(const o of rockObstacles){
+      o.nearby=[];
+      for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
+        const bin=bins.get(key(o.x+i*3,o.z+j*3));
+        if(bin)o.nearby.push(...bin);
+      }
+      o.partner=o.nearby.find(q=>q!==o&&Math.hypot(q.x-o.x,q.z-o.z)<(q.r+o.r)*1.65&&Math.hypot(q.x-o.x,q.z-o.z)>(q.r+o.r)*.75);
+    }
+  }
+  // Trace inward at eye height. The head clears the real silhouette while
+  // the rest of the pose stays behind the lip, even on uneven ground.
+  function fitStoneOpening(a,d){
+    const direction=new T.Vector3(Math.cos(a.yaw),0,-Math.sin(a.yaw));
+    const eye=a.snake?Math.max(.024,d.targetScale*.096):Math.max(.012,(d.crown+d.baseLift)*.62);
+    const origin=a.p.clone().addScaledVector(direction,1.6);
+    origin.y=heightAt(a.p.x,a.p.z)+eye;
+    const ray=new T.Raycaster(origin,direction.clone().negate(),0,2.45);
+    const meshes=a.stone.nearby.filter(o=>o.mesh&&Math.hypot(o.x-a.p.x,o.z-a.p.z)<1.4).map(o=>o.mesh);
+    const hit=ray.intersectObjects(meshes,false)[0];
+    if(!hit)return;
+    a.lip=hit.point.clone().addScaledVector(direction,.018);
+    const reach=a.snake?d.coilReach||.08:Math.max(.018,d.boxMaxX*.68);
+    a.p.copy(a.lip).addScaledVector(direction,-reach);
+    a.p.y=heightAt(a.p.x,a.p.z)+(a.snake?0:d.baseLift);
+  }
+  const hiddenActions=new Set(['hide','shelter','hibernate']);
+  function shelterPlan(id,d,f,mode){
+    const entry=window.wildlifeBehavior(id,f);
+    const loc=entry?.location||'';
+    const hare=id==='SHW004'&&(mode==='shelter'||mode==='alert'&&/灌/.test(loc));
+    const peek=(mode==='alert'&&/石堆/.test(loc)&&/探视/.test(entry.type))||(mode==='ambush'&&/石缝/.test(loc));
+    if(!hiddenActions.has(mode)&&!hare&&!peek)return null;
+    const home=d.home, bird=+id.slice(3)>=5&&+id.slice(3)<=25;
+    const snake=['snake','thick','slender','viper'].includes(d.source.shape);
+    const picks=[], phase=(animalSeed(id)%997)*2.4;
+    const offer=(x,z,kind,rank,r=0,y=null,yaw=null,stone=null)=>{
+      const dx=home.x-x,dz=home.z-z,dist=Math.hypot(dx,dz);
+      yaw??=dist>.05?Math.atan2(-dz,dx):phase;
+      const px=x+Math.cos(yaw)*r,pz=z-Math.sin(yaw)*r;
+      const slot=[Math.round(px*3),Math.round(pz*3),Math.round((y||0)*3)].join('/');
+      if(picks.some(p=>p.slot===slot))return;
+      const score=dist+rank+(dist>12?12:0)+(reservedCover.has(slot)?20:0);
+      if(picks.length>=Math.max(1,d.friends.length+1)&&picks.at(-1).score<=score)return;
+      const h=y??heightAt(px,pz);
+      if(y==null&&h<SEA_LEVEL-.01)return;
+      const depth=kind==='leaf'?.53:kind==='洞口'?.34:0;
+      const lift=snake?0:d.baseLift-depth*(d.crown+d.baseLift);
+      picks.push({stone,slot,score,kind,yaw,p:new T.Vector3(px,h+lift,pz),snake});
+      picks.sort((a,b)=>a.score-b.score);
+      if(picks.length>d.friends.length+1)picks.pop();
+    };
+    if(bird){
+      for(const t of canopyTreeSites)for(const b of t.perches||[]){
+        const p=b.shelter||b;
+        offer(p.x,p.z,'枝叶',/芦苇/.test(loc)?9:0,0,p.y+.015,Math.atan2(-b.dz,b.dx)+(id==='SHW010'?Math.PI:0));
+      }
+    }
+    if(!bird&&!hare){
+      if(d.burrow&&/洞|穴/.test(loc))offer(d.burrow.x,d.burrow.z,'洞口',-3,0,null,d.burrow.yaw);
+      indexStoneGaps();
+      for(const o of rockObstacles){
+        const rank=/石|裂隙/.test(loc)?0:8;
+        // At the outward junction of two neighbouring stones, leave a
+        // clear line of sight to the snout. Prefer a seam to a lone edge.
+        const near=o.partner;
+        if(near){
+          let yaw=Math.atan2(near.x-o.x,near.z-o.z);
+          if((home.x-o.x)*Math.cos(yaw)-(home.z-o.z)*Math.sin(yaw)<0)yaw+=Math.PI;
+          offer((o.x+near.x)/2,(o.z+near.z)/2,'石缝',rank,(o.r+near.r)*.49,null,yaw,o);
+        }else offer(o.x,o.z,'石侧',rank+1,o.r*1.18,null,null,o);
+      }
+      if(/枯木|腐木/.test(loc))for(let i=0;i<currentGrid.length;i++){
+        if(typeKeys[currentGrid[i]]!=='deadwood')continue;
+        const x=i%currentSize,z=Math.floor(i/currentSize),p=cellCenter(x,z);
+        offer(p.x,p.z,'枯木',0,.16,null,-.5+((x*7+z*3)%10)/10);
+      }
+      if(/泥洞|泥岸/.test(loc)){
+        const bank=findBankSite(home.x,home.z);
+        if(bank)offer(bank.x,bank.z,'泥岸',1);
+      }
+    }
+    if(!bird)for(const t of canopyShrubSites)offer(t.x,t.z,'灌丛',hare?0:9,t.shelterRadius||.38);
+    for(const t of coverSites){
+      const k=t.kind;
+      if(hare&&k!=='shrub')continue;
+      if(bird&&k!=='reed'&&k!=='saltmarsh')continue;
+      if(k==='shrub')offer(t.x,t.z,'灌丛',hare?0:9,t.shelterRadius||.32);
+      else if(k==='leaf'&&!hare)offer(t.x,t.z,'leaf',/叶/.test(loc)?0:6,.06);
+      else if(k==='reed'||k==='saltmarsh')offer(t.x,t.z,'苇丛',/芦苇/.test(loc)?0:7,.16,heightAt(t.x,t.z)+(bird?.29:.02));
+      else if(['grass','groundcover','dryfarm','paddy','aquatic'].includes(k)){
+        const broad=id==='SHW047'&&k!=='grass';
+        offer(t.x,t.z,broad?'叶下':'草丛',broad?0:/草/.test(loc)?3:10,.12,broad?heightAt(t.x,t.z)+.09:null);
+      }
+    }
+    for(const a of picks)if(a.stone)fitStoneOpening(a,d);
+    return picks.length?picks:null;
+  }
+  function placeHidden(body,d,time,mode){
+    const u=body.userData,a=u.cover;
+    const slow=mode==='hibernate',t=time*(slow?.92:2.05)+body.id;
+    const peek=Math.max(0,Math.sin(t*.58))**6;
+    body.position.copy(a.p);
+    body.rotation.set(0,a.yaw+.055*Math.sin(t*.74),.018*Math.sin(t));
+    if(a.snake)body.rotation.z=0;
+    else{
+      const rise=Math.max(.04,d.crown+d.baseLift);
+      body.position.y+=rise*(.018*Math.sin(t)+(slow?.02:.075)*peek);
+      if(d.source.shape==='hare'&&body.morphTargetInfluences){
+        body.morphTargetInfluences[0]=.06*Math.sin(t)+.24*peek;
+        body.morphTargetInfluences[2]=.86-.17*peek;
+      }
+    }
+  }
+  function lightAtOpening(body,d){
+    const u=body.userData,a=u.discoveryAnchor;
+    if(!a)return;
+    if(u.cover?.lip)a.copy(u.cover.lip);
+    else if(u.cover?.snake&&u.snout)a.copy(u.snout).multiply(body.scale).applyQuaternion(body.quaternion).add(body.position);
+    else{
+      a.copy(body.position);
+      a.y+=d.crown;
+      if(u.cover){
+        const reach=(d.source.id==='SHW010'?-1:1)*Math.min(.25,Math.max(.02,d.boxMaxX*.72));
+        a.x+=reach*Math.cos(body.rotation.y);a.z-=reach*Math.sin(body.rotation.y);
+      }else if(d.wallNormal)a.addScaledVector(d.wallNormal,.045);
+    }
+  }
+  function makeShelterFx(kind, id, model, d) {
+    const bodyLength = (d.sourceLength || .5) * (d.targetScale || 1);
+    const L = Math.min(1.8, Math.max(.28, Math.min(bodyLength, (d.crown || .4) * 1.45)));
+    const H = Math.min(1.6, Math.max(.14, d.crown || L * .48));
+    const seed = (animalSeed(id) % 997) / 997;
+    const phase = seed * Math.PI * 2;
+    const group = new T.Group();
+    group.name = 'Shelter ' + kind + ' ' + id;
+    const root = new T.Group();
+    group.add(root);
+    const discGeo = geo('shelterDisc', () => new T.CircleGeometry(1, 24).rotateX(-Math.PI / 2));
+    const add = (geometry, material, x, y, z, sx, sy, sz, rx = 0, ry = 0, rz = 0, parent = root) => {
+      const mesh = new T.Mesh(geometry, material);
+      mesh.position.set(x, y, z); mesh.scale.set(sx, sy, sz); mesh.rotation.set(rx, ry, rz);
+      mesh.castShadow = mesh.receiveShadow = true; mesh.userData.cover = true;
+      parent.add(mesh); return mesh;
+    };
+    if (kind === 'puddle') {
+      const water = new T.MeshStandardMaterial({ color: 0x7fb1c4, roughness: .16, metalness: .12, transparent: true, opacity: .58, depthWrite: false });
+      add(discGeo, water, 0, .003, 0, L * .82, 1, L * .64, 0, 0, 0).castShadow = false;
+      const rings = [];
+      for (let i = 0; i < 3; i++) {
+        const ringMat = new T.MeshBasicMaterial({ color: 0xd9f2ff, transparent: true, opacity: .45, depthWrite: false });
+        const ring = add(geo('shelterRing', () => new T.RingGeometry(.72, 1, 28).rotateX(-Math.PI / 2)), ringMat,
+          0, .008, 0, .2, 1, .2, 0, 0, 0, root);
+        ring.castShadow = false; rings.push(ring);
+      }
+      const dropCount = 34;
+      const dropGeo = new T.BufferGeometry();
+      const dropPos = new Float32Array(dropCount * 3);
+      dropGeo.setAttribute('position', new T.BufferAttribute(dropPos, 3));
+      const drops = new T.Points(dropGeo, new T.PointsMaterial({
+        color: 0xdff6ff, size: Math.max(.03, L * .075), transparent: true, opacity: .9,
+        depthWrite: false, blending: T.AdditiveBlending, sizeAttenuation: true,
+      }));
+      drops.frustumCulled = false; root.add(drops);
+      const dropPhases = Array.from({ length: dropCount }, (_, i) => ({
+        angle: i * 2.399963, phase: (i * .137) % 1, speed: .55 + (i % 5) * .11,
+        radius: .18 + (i % 7) * .075, height: .12 + (i % 4) * .055,
+      }));
+      const fx = { kind, group, root, L, H, phase, drops: { points: drops, geo: dropGeo, phases: dropPhases }, rings };
+      shelterRoot?.add(group);
+      return fx;
+    }
+  }
+  function updateShelterFx(id, model, d, mode, time, f) {
+    const kind='puddle';
+    let fx=shelterFx.get(id);
+    if(id!=='SHW023'||mode!=='bathe'){
+      if(fx)fx.group.visible=false;
+      return;
+    }
+    if (!fx || fx.kind !== kind) {
+      if (fx) shelterRoot?.remove(fx.group);
+      fx = makeShelterFx(kind, id, model, d);
+      shelterFx.set(id, fx);
+    }
+    fx.group.visible = true;
+    if (kind === 'puddle') {
+      // The bird is stationary in the puddle; follow its actual foot position
+      // so the water never sits a step beside it after a placement correction.
+      fx.group.position.set(model.position.x, heightAt(model.position.x, model.position.z) + .006, model.position.z);
+      fx.group.rotation.y = model.rotation.y;
+    } else {
+      fx.group.position.copy(model.position);
+      fx.group.rotation.y = model.rotation.y;
+    }
+    if (fx.drops) {
+      const pos = fx.drops.geo.attributes.position;
+      for (let i = 0; i < fx.drops.phases.length; i++) {
+        const p = fx.drops.phases[i];
+        const u = (time * p.speed * .65 + p.phase) % 1;
+        const r = u * p.radius * fx.L;
+        pos.setXYZ(i, Math.cos(p.angle) * r, .02 + Math.sin(Math.PI * u) * p.height * fx.L, Math.sin(p.angle) * r * .8);
+      }
+      pos.needsUpdate = true;
+      fx.rings.forEach((ring, i) => {
+        const u = (time * .55 + i / 3) % 1;
+        ring.scale.setScalar(.18 + u * .5 * fx.L);
+        ring.material.opacity = .42 * (1 - u) * (1 - u);
+      });
+    }
+  }
+
   function findWaterSite(x, z) {
     if (!currentGrid) return null;
     const n = currentSize, cx = Math.floor(x / CELL + n / 2), cz = Math.floor(z / CELL + n / 2);
     const water = new Set(['fresh', 'stream', 'aquatic', 'tidal']);
-    for (let r = 1; r <= 8; r++) {
+    for (let r = 0; r <= 8; r++) {
       let best = null, bestD = Infinity;
       for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
         if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
@@ -2567,7 +2894,7 @@
         if (!water.has(kind)) continue;
         const p = cellCenter(X, Y);
         const level = waterLevelAtPoint(p.x, p.z);
-        if (level == null || heightAt(p.x, p.z) > level + .05) continue;
+        if (level == null || heightAt(p.x, p.z) > level + .005) continue;
         const d = Math.hypot(p.x - x, p.z - z);
         if (d < bestD) { bestD = d; best = p; }
       }
@@ -2911,6 +3238,8 @@
     if (d.prey) d.prey.visible = false;
     const eggs = magpieNests.get(model.name)?.group?.userData?.eggs;
     if (eggs) eggs.visible = false;
+    const fx = shelterFx.get(model.name);
+    if (fx) fx.group.visible = false;
   }
   function updateStageProps(id, model, d, mode, time, f) {
     const preset = f?.preset || '';
@@ -2979,6 +3308,9 @@
       const active = !['hide', 'hibernate', 'shelter', 'roost', 'coil', 'tuck'].includes(mode);
       const cycle = ((time * .62 + d.phase * .37) % 2.6 + 2.6) % 2.6;
       const flick = active && cycle < .34 ? Math.sin(Math.PI * cycle / .34) : 0;
+      d.tongue.position.copy(d.snout||d.tongueTip);
+      if(d.snout&&d.snoutRotation)d.tongue.quaternion.copy(d.snoutRotation);
+      else if(d.headQuat)d.tongue.quaternion.copy(d.headQuat);
       d.tongue.visible = flick > .03;
       if (flick > .03) d.tongue.scale.setScalar(d.propScale * d.tongueScale * (.35 + .65 * flick));
     }
@@ -2987,9 +3319,10 @@
       d.prey.visible = active;
       if (active && model.userData.headMarker) {
         model.updateMatrixWorld(true);
-        const headWorld = model.userData.headMarker.clone().applyMatrix4(model.matrixWorld);
+        const headWorld = (d.snout||model.userData.headMarker).clone().applyMatrix4(model.matrixWorld);
         const forward = new T.Vector3(1, 0, 0);
-        if (model.userData.headQuat) forward.applyQuaternion(model.userData.headQuat);
+        if (d.snout&&d.snoutRotation) forward.applyQuaternion(d.snoutRotation);
+        else if (d.headQuat) forward.applyQuaternion(d.headQuat);
         forward.applyQuaternion(model.quaternion);
         forward.y = 0;
         if (forward.lengthSq() < .01) forward.set(Math.cos(model.rotation.y), 0, -Math.sin(model.rotation.y));
@@ -3051,6 +3384,7 @@
         model.rotation.x = 0;
       }
     }
+    updateShelterFx(id, model, d, mode, time, f);
   }
   function buildBurrowSupport(item, model, d) {
     const group = perchGroup(item.id + ':burrow');
@@ -3062,6 +3396,7 @@
     const gap=r+d.clearance+.035;
     const bx=x-fx*gap,bz=z-fz*gap;
     const base = heightAt(bx, bz);
+    d.burrow={x:bx+fx*r*.82,z:bz+fz*r*.82,yaw};
     const mound = new T.Mesh(geo('burrowMound', () => new T.SphereGeometry(1, 14, 8)), mat('burrowDirt', 0x79694f));
     mound.position.set(bx, base + r * .05, bz);
     mound.scale.set(r, r * .34, r * .72);
@@ -3321,7 +3656,7 @@
         if (k >= 1) restReturn = null;
       }
       const travelX=pos.x-model.position.x,travelZ=pos.z-model.position.z;
-      if(!moving)targetYaw=heading;
+      if(!moving)targetYaw=segment.who==="nest"?nestYaw:segment.who==="alt"?altYaw:homeYaw;
       else if(!flying&&Math.hypot(travelX,travelZ)>.0001)targetYaw=Math.atan2(-travelZ,travelX);
       if (previousTime === null) heading = targetYaw;
       else {
@@ -3336,9 +3671,17 @@
   }
 
   let followLights, lightsGroup, visitorId;
+  let hintLights=true;
+  function setHintLights(on){
+    hintLights=on;
+    if(lightsGroup)lightsGroup.visible=on;
+    if(!on)clearBehaviorTarget();
+  }
   const lightClock={value:0};
   function syncAnimals(list, newIds = []) {
     if (!animalRoot) return;
+    for (const fx of shelterFx.values()) shelterRoot?.remove(fx.group);
+    shelterFx.clear();
     const wanted = new Set(list.map(a => a.id));
     for (const [id, model] of animals) {
       if (!wanted.has(id)) {
@@ -3449,6 +3792,7 @@
       d.lastSafe=null;d.home=model.position.clone();d.lift=lift;d.shoreIndex=0;d.groupCount=groupCount;
       d.branchPerch=perchSite;d.wallMount=mount;d.wrapYaw=info.pose==='wrap'?yaw:undefined;
       d.bankSite=item.id==='SHW035'?findBankSite(x,z):null;
+      d.coverKey=null;d.cover=null;d.burrow=null;d.hideHome=null;
       d.faceOut=mount?.normal?{x:mount.normal.x,z:mount.normal.z}
         :trunkPlan?{x:trunkPlan.dirx,z:trunkPlan.dirz}
         :info.pose==='wrap'&&wrapPlan?{x:wrapPlan.dirx,z:wrapPlan.dirz}
@@ -3479,7 +3823,7 @@
       for(const other of d.friends||[])animalRoot.remove(other);
       d.friends=layout.map(([dx,dy,dz],index)=>{
         const other=window.sculpt(info);other.traverse(enableObjectShadow);other.scale.copy(model.scale);
-        const planSite=perched && branchPlan ? branchPlan[index+1] : null;
+        const planSite=perched ? branchPlan?.[index+1]||perchFor({...item,id:item.id+':mate'+index,x:item.x+dx,z:item.z+dz},reserved,{clearance:d.clearance,rise:d.crown}) : null;
         if(planSite){
           other.position.set(planSite.x,planSite.y+d.baseLift,planSite.z);
           other.rotation.y=Math.atan2(-planSite.dz,planSite.dx);
@@ -3498,8 +3842,8 @@
       else if(info.pose==='wrap'&&wrapPlan) buildWrapSupport(item,model,d,wrapPlan);
       else if(info.surface==='reed') buildReedSupport(item,model,d);
       else if(info.surface==='leaf') buildLeafSupport(item,model,d);
-      else if(info.surface==='rock'||info.surface==='brook') buildRockSupport(item,model,d);
-      else if(info.surface==='burrow') buildBurrowSupport(item,model,d);
+      else if(info.surface==='rock'||info.surface==='brook') d.supportGroup=buildRockSupport(item,model,d);
+      else if(info.surface==='burrow') d.supportGroup=buildBurrowSupport(item,model,d);
       setupStageProps(item,model,d);
       if(isMagpie){
         const birds=[model,...d.friends];
@@ -3544,11 +3888,9 @@
         continue;
       }
       const crawl=window.makeWetlandCrawler(model,info,context);
-      // SHW036 swims in summer; its geometry matches the swimming animation,
-      // so a second crawler anchored to the nearest stream cell lets the snake
-      // patrol real water while its normal crawler still handles the stone.
+      // Anchor both swimmers on water, preserving each mesh’s original rest pose.
       let swimCrawl=null;
-      if(item.id==='SHW036'){
+      if(item.id==='SHW036'||item.id==='SHW035'){
         const site=findWaterSite(x,z);
         if(site){
           const level=waterLevelAtPoint(site.x,site.z);
@@ -3556,7 +3898,7 @@
           const keepPos=model.position.clone(),keepRot=model.rotation.clone();
           model.position.set(site.x,waterY,site.z);
           model.rotation.set(0,item.yaw||0,0);
-          const swimItem={...info,id:'SHW035',pose:'swim',surface:'water'};
+          const swimItem={...info,bindPose:info.pose,id:'SHW035',pose:'swim',surface:'water'};
           swimCrawl=window.makeWetlandCrawler(model,swimItem,context);
           model.position.copy(keepPos);model.rotation.copy(keepRot);
           d.swimSite={x:site.x,y:waterY,z:site.z};
@@ -3566,12 +3908,17 @@
       const stillModes=['bask','coil','ambush','shelter','hide','tuck','roost','hibernate','hang'];
       const animatedWhenStill=['SHW034','SHW035','SHW042'];
       d.motion=crawl?(time,mode)=>{
-        if(item.id==='SHW045'){
-          model.position.copy(d.freezeHome);
-          model.rotation.set(0,yaw,0);
+        if(mode==='swim'&&swimCrawl){swimCrawl(time,mode);return;}
+        // Tucked-away snakes and lizards keep a small, living motion: a
+        // breathing coil, a tongue flick or a peeking head. They are parked
+        // at their cover site instead of freezing in the open.
+        if(hiddenActions.has(mode)){
+          model.position.copy(d.hideHome||d.freezeHome||d.home);
+          model.rotation.set(0,item.yaw||0,0);
+          crawl(time,mode);
           return;
         }
-        if(item.id==='SHW036'&&mode==='swim'&&swimCrawl){swimCrawl(time,mode);return;}
+        if(mode==='ambush'&&d.cover){crawl(time,'hide');return;}
         if(info.pose==='wrap'){
           crawl(time,mode);
           if(Number.isFinite(d.wrapYaw))model.rotation.set(0,d.wrapYaw,0);
@@ -3579,7 +3926,7 @@
         }
         if(!animatedWhenStill.includes(item.id)&&stillModes.includes(mode)){
           model.position.copy(d.freezeHome);model.rotation.set(0,item.yaw||0,0);
-          if(d.resetSnake)d.resetSnake();
+          if(d.resetSnake){d.resetSnake();d.snout=null;}
           else if(item.id!=='SHW031'&&(mode==='hide'||mode==='hibernate'))model.position.y-=.03;
           return;
         }
@@ -3606,14 +3953,23 @@
       lightsGroup.traverse(m=>{m.geometry?.dispose();m.material?.dispose()});
       scene.remove(lightsGroup);
     }
-    lightsGroup=new T.Group();
+    lightsGroup=new T.Group();lightsGroup.visible=hintLights;
     scene.add(lightsGroup);
     for(const model of animals.values()){
       const a=model.userData.discoveryAnchor=new T.Vector3();
       a.copy(model.position);
       a.y+=model.userData.crown;
     }
-    const pending=list.filter(item=>item.pending).map(item=>animals.get(item.id)).filter(Boolean);
+    const pending=[];
+    for(const [id,m] of animals){
+      m.userData.visitGlow=list.some(it=>it.id===id&&it.pending);
+      pending.push(m);
+      for(const friend of m.userData.friends){
+        friend.userData.discoveryAnchor=new T.Vector3();
+        friend.userData.glowOwner=m.userData;
+        pending.push(friend);
+      }
+    }
     visitorId=list.find(item=>item.pending)?.id;
     followLights=pending.length?window.isleLights(lightsGroup,pending,lightClock):null;
   }
@@ -3779,6 +4135,37 @@
     };
   }
 
+  // One instanced overlay per stroke, independent of the full habitat rebuild.
+  let strokeMesh;
+  const strokeSlots=new Map(),strokeMatrix=new T.Matrix4(),strokeTint=new T.Color();
+  function previewCell(i,erase){
+    if(!erase&&WATER_STYLES[typeKeys[currentGrid[i]]]){
+      wetCells.add(i);
+      return;
+    }
+    if(!strokeMesh){
+      const tile=new T.PlaneGeometry(CELL,CELL).rotateX(-Math.PI/2);
+      const ink=new T.MeshBasicMaterial({transparent:true,opacity:.81,depthWrite:false,depthTest:false});
+      strokeMesh=new T.InstancedMesh(tile,ink,currentSize*currentSize);
+      strokeMesh.count=0;strokeMesh.frustumCulled=false;strokeMesh.renderOrder=18;
+      strokeMesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+      scene.add(strokeMesh);
+    }
+    const slot=strokeSlots.get(i)??strokeMesh.count++;
+    strokeSlots.set(i,slot);
+    const p=cellCenter(i%currentSize,Math.floor(i/currentSize));
+    const k=typeKeys[currentGrid[i]],water=WATER_STYLES[k];
+    const y=water?.y??Math.max(SEA_LEVEL,heightAt(p.x,p.z));
+    strokeMesh.setMatrixAt(slot,strokeMatrix.makeTranslation(p.x,y+.025,p.z));
+    strokeMesh.setColorAt(slot,strokeTint.setHex(erase?0xf3be95:water?0x57becd:k==='bare'?0xd9b988:0x91be61));
+    strokeMesh.instanceMatrix.needsUpdate=strokeMesh.instanceColor.needsUpdate=true;
+    strokeMesh.visible=true;
+  }
+  function clearStroke(){
+    wetCells.clear();
+    if(strokeMesh){strokeMesh.count=0;strokeMesh.visible=false;}
+    strokeSlots.clear();
+  }
   function setBrush(cell, size, visible = true) {
     brush.cell = cell;
     brush.size = size;
@@ -3820,6 +4207,11 @@
     const r = screenRay(clientX, clientY);
     const hit = new T.Vector3();
     if (!r.ray.intersectPlane(pickPlane, hit)) return null;
+    // Refine the hit on hills and banks, especially when zoomed in.
+    for(let k=0;k<2;k++){
+      const h=Math.max(SEA_LEVEL,heightAt(hit.x,hit.z));
+      r.ray.at((h-r.ray.origin.y)/r.ray.direction.y,hit);
+    }
     const x = Math.floor(hit.x / CELL + currentSize / 2);
     const z = Math.floor(hit.z / CELL + currentSize / 2);
     if (x < 0 || z < 0 || x >= currentSize || z >= currentSize) return null;
@@ -3854,19 +4246,27 @@
   function pickAnimal(clientX, clientY) {
     if (!animalRoot || !animalRoot.children.length) return null;
     const r = screenRay(clientX, clientY);
-    const guest=animals.get(visitorId);
     const facing=m=>!m.userData.wallNormal||m.userData.wallNormal.dot(camera.position.clone().sub(m.position))>0;
-    if(guest?.visible && !roomReturn && facing(guest)){
+    if(!roomReturn){
       const rect=canvas.getBoundingClientRect();
-      const point=guest.userData.discoveryAnchor.clone();
-      if(document.pointerLockElement===canvas){
-        clientX=rect.left+rect.width/2;
-        clientY=rect.top+rect.height/2;
+      if(document.pointerLockElement===canvas){clientX=rect.left+rect.width/2;clientY=rect.top+rect.height/2}
+      let best=26,selected=null;
+      for(const [id,leader] of animals){
+        const d=leader.userData;
+        if(!hintLights||!(d.visitGlow||d.behaviorGlow)||!facing(leader))continue;
+        for(const body of [leader,...d.friends]){
+          const a=body.userData.discoveryAnchor;
+          if(!body.visible||!a)continue;
+          const lo=a.clone().project(camera),hi=a.clone();hi.y+=1;hi.project(camera);
+          if(Math.abs(lo.z)>1||Math.abs(hi.z)>1)continue;
+          const x=(lo.x+1)*rect.width/2+rect.left-clientX,y=(1-lo.y)*rect.height/2+rect.top-clientY;
+          const dx=(hi.x-lo.x)*rect.width/2,dy=(lo.y-hi.y)*rect.height/2;
+          const t=T.MathUtils.clamp(-(x*dx+y*dy)/(dx*dx+dy*dy||1),0,1);
+          const gap=Math.hypot(x+t*dx,y+t*dy);
+          if(gap<best){best=gap;selected=id}
+        }
       }
-      for(const dy of [0,.2,.4,.6]){
-        const p=point.clone();p.y+=dy;p.project(camera);
-        if(Math.abs(p.z)<=1 && Math.hypot((p.x+1)*rect.width/2+rect.left-clientX,(1-p.y)*rect.height/2+rect.top-clientY)<21)return visitorId;
-      }
+      if(selected)return selected;
     }
     const hits = r.intersectObjects(animalRoot.children.filter(m=>m.visible&&facing(m)), true);
     if(!hits.length){
@@ -3908,7 +4308,7 @@
   }
 
   let fitDistance=100;
-  function fitCameraSize(size, resetOrientation = true) {
+  function fitCameraSize(size, resetOrientation = true,limitOnly=false) {
     if (!camera || !size) return;
     const width = size * CELL;
     const aspect = camera.aspect || 1;
@@ -3916,9 +4316,12 @@
     const hFov = 2 * Math.atan(Math.tan(T.MathUtils.degToRad(FOV / 2)) * aspect);
     const verticalNeeded = width * .86;
     const d = Math.max(targetWidth / (2 * Math.tan(hFov / 2)), verticalNeeded / (2 * Math.tan(T.MathUtils.degToRad(FOV / 2))) * 1.18);
-    orbit.distance = fitDistance = d;
+    fitDistance=d;
+    if(limitOnly)return;
+    orbit.distance=d;
     if (!orbit.target) orbit.target = new T.Vector3(0, .4, 0);
     if (resetOrientation) {
+      orbit.target.set(0,.4,0);
       orbit.yaw = 0;
       orbit.polar = .82;
     }
@@ -3936,11 +4339,30 @@
     applyCamera();
   }
 
-  function zoom(delta) {
+  function groundAtPointer(x,y){
+    if(!Number.isFinite(x)||!Number.isFinite(y))return null;
+    camera.updateMatrixWorld();
+    return screenRay(x,y).ray.intersectPlane(pickPlane,new T.Vector3());
+  }
+  function shiftView(dx,dz){
+    const limit=currentSize*CELL*.5;
+    orbit.target.x=T.MathUtils.clamp(orbit.target.x+dx,-limit,limit);
+    orbit.target.z=T.MathUtils.clamp(orbit.target.z+dz,-limit,limit);
+    applyCamera();
+    camera.updateMatrixWorld();
+  }
+  function panView(x,y,toX,toY){
+    const a=groundAtPointer(x,y),b=groundAtPointer(toX,toY);
+    if(a&&b)shiftView(a.x-b.x,a.z-b.z);
+  }
+  function zoom(delta,x,y) {
+    const before=groundAtPointer(x,y);
     if (!orbit) return;
     const factor = Math.exp(Math.max(-1, Math.min(1, delta / 110)) * .235);
-    orbit.distance=T.MathUtils.clamp(orbit.distance*factor,Math.max(12,fitDistance*.24),fitDistance*1.08);
+    orbit.distance=T.MathUtils.clamp(orbit.distance*factor,Math.max(14,fitDistance*.13),fitDistance*1.18);
     applyCamera();
+    const after=groundAtPointer(x,y);
+    if(before&&after)shiftView(before.x-after.x,before.z-after.z);
   }
 
   // First-person wheel zoom is optical (FOV), so the player stays put and
@@ -4302,6 +4724,7 @@
   // Use the same footprint for steering, route visibility and manual movement.
   const plantPassage=new Set(['oldtree','mixed','broadleaf','shrub','bamboo']);
   function playerFree(x,z){
+    if(hitsCottage(x,z,.48))return false;
     const cell=v=>Math.floor(v/CELL+currentSize/2);
     for(const u of [cell(x-.24),cell(x+.24)])for(const v of [cell(z-.24),cell(z+.24)]){
       const kind=typeKeys[currentGrid[v*currentSize+u]];
@@ -4312,9 +4735,31 @@
       if(Math.abs(p.x)<3.36&&Math.abs(p.z)<2.79||
          p.x>.13&&p.x<2.9&&p.z>3.09&&p.z<5.93)return false;
     }
-    return !plantBodies.get(cell(z)*currentSize+cell(x))?.some(([u,v,r2])=>(x-u)**2+(z-v)**2<r2);
+    if(!plantBodies.get(cell(z)*currentSize+cell(x))?.some(([u,v,r2])=>(x-u)**2+(z-v)**2<r2)){
+      if(rockObstacles.some(o=>(x-o.x)**2+(z-o.z)**2<(o.r+.26)**2))return false;
+      // Do not walk through the little explorer, Lyra, or a resident animal.
+      for(const [,model] of animals){
+        const d=model.userData;
+        if(!model.visible||!d.islandActive||!d.source)continue;
+        if(['air','branch','trunk','wall','reed','water'].includes(d.source.surface))continue;
+        const radius=Math.min(.55,Math.max(.22,(d.clearance||.2)*.42+.18));
+        if((x-model.position.x)**2+(z-model.position.z)**2<(radius+.2)**2)return false;
+        // Group companions (magpie flocks, swallows...) are separate meshes in
+        // the same resident, so test them too instead of only the leader.
+        for(const mate of d.friends||[]){
+          if((x-mate.position.x)**2+(z-mate.position.z)**2<(radius+.2)**2)return false;
+        }
+      }
+      if(lyraActor?.ready&&!lyraActor.inside&&!lyraActor.transit&&lyraActor.group.visible){
+        const p=lyraActor.group.position;
+        if((x-p.x)**2+(z-p.z)**2<(.42+.2)**2)return false;
+      }
+      return true;
+    }
+    return false;
   }
   function openGround(x,y){
+    const tile=cellCenter(x,y);if(hitsCottage(tile.x,tile.z,.28))return false;
     const p=cellCenter(x,y);
     return playerFree(p.x,p.z);
   }
@@ -4447,14 +4892,18 @@
     if(forward||side||roomReturn)cancelGuide();
     if(route.length){
       const point=route[route.length-1], x=point.x-walk.x,z=point.z-walk.z;
-      const d=Math.hypot(x,z), step=Math.min(dt*4.5,d);
+      const d=Math.hypot(x,z), step=Math.min(dt*(walk.keys.has('shift')?6.6:4.5),d);
       if(d>.001){
         const turn=Math.atan2(-x,-z)-walk.yaw;
         const delta=Math.atan2(Math.sin(turn),Math.cos(turn));
         walk.yaw+=T.MathUtils.clamp(delta,-dt*5.6,dt*5.6);
         if(Math.abs(delta)>.45){updateWalkCamera();return}
         const nx=walk.x+step*x/d,nz=walk.z+step*z/d;
-        if(!playerFree(nx,nz)){cancelGuide('blocked');return}
+        if(!clearSegment(walk,{x:nx,z:nz})){
+          const goal=route[0],cell=v=>Math.floor(v/CELL+currentSize/2);
+          if(!navigate(cell(goal.x),cell(goal.z),true))cancelGuide('blocked');
+          return;
+        }
         walk.x=nx;walk.z=nz;
       }
       if(d<=step){if(route.length===1)cancelGuide("arrived");else route.pop()}
@@ -4610,7 +5059,7 @@
         const kind=typeKeys[currentGrid[v*currentSize+u]];
         if(lyraSolid.has(kind)&&!LYRA_WOOD_NEAR.has(kind))return false;
       }
-      if(groveCenters.some(([u,v])=>(x-u)**2+(z-v)**2<(r+.23)**2))return false;
+      if(canopyShrubSites.some(site=>(x-site.x)**2+(z-site.z)**2<(r+.19)**2)||hitsCottage(x,z,r)||groveCenters.some(([u,v])=>(x-u)**2+(z-v)**2<(r+.46)**2))return false;
       if(cabinSeed.set){
         const p=inStudio({x,z});
         if(Math.abs(p.x)<3.12+r&&Math.abs(p.z)<2.55+r||
@@ -4621,32 +5070,57 @@
   }
 
   const occupied=[];
+  const residentView=new T.Frustum(), residentMatrix=new T.Matrix4(), residentBounds=new T.Sphere();
+  let residentTick=0;
   function stepResident(body,d,time,mode,state){
     const oldYaw=body.rotation.y;
     const p=body.position,r=d.clearance,grounded=groundResidents.has(d.source.surface);
     const last=body.userData.lastSafe;
-    body.userData.motion(time,mode,state);
+    const u=body.userData;
+    let advance=true;
+    if(animals.size>=12 && last && u.lastMode===mode && d.showStart===undefined && d!==animals.get(visitorId)?.userData){
+      residentBounds.center.copy(p);
+      residentBounds.radius=Math.max(1.6,r*3);
+      const interval=!residentView.intersectsSphere(residentBounds)?5:p.distanceToSquared(camera.position)>324?2:1;
+      advance=(residentTick+body.id)%interval===0;
+    }
+    u.lastMode=mode;
+    if(advance){
+      const near=walking && !roomReturn && d.showStart===undefined && (p.x-walk.x)**2+(p.z-walk.z)**2<25;
+      const delta=time-u.motionStamp;
+      u.localTime=last && delta>=0 && delta<1 ? u.localTime+delta*(near?(d.source.surface==='branch'?.24:.5):1):time;
+      u.motionStamp=time;
+      if(u.cover&&u.poseBird)u.poseBird({time:u.localTime,moving:false,distance:0,action:'shelter',flying:false});
+      else body.userData.motion(u.localTime,mode,state);
+    }
+    if(u.cover){
+      placeHidden(body,d,time,mode);
+      (u.lastSafe??=new T.Vector3()).copy(p);
+      occupied.push(u.residentFootprint??={p,r});
+      return;
+    }
+    const hiding=hiddenActions.has(mode);
     const blocked=()=>occupied.some(o=>Math.abs(p.y-o.p.y)<Math.max(.12,(r+o.r)*.68)&&
       (p.x-o.p.x)**2+(p.z-o.p.z)**2<(r+o.r)**2);
-    if(grounded&&(!clearWalk(p,p,r)||last&&!clearWalk(last,p,r))||blocked()){
+    if(!hiding&&(advance&&grounded&&!clearWalk(last||p,p,r)||blocked())){
       if(last)p.copy(last);
-      if(grounded&&(!last||blocked())){
+      if(grounded&&(!last||blocked()||!clearWalk(p,p,r))){
         const home=d.home;
         for(let i=1;i<=64;i++){
           const a=i*2.4,s=(r+.12)*Math.sqrt(i);
           p.set(home.x+s*Math.cos(a),home.y,home.z+s*Math.sin(a));
           p.y+=heightAt(p.x,p.z)-heightAt(home.x,home.z);
           if(clearWalk(p,p,r)&&!blocked())break;
-          if(i===64)p.copy(last||home);
+          if(i===64){p.copy(last||home);body.visible=false;body.userData.lastSafe=null;return;}
         }
       }
     }
     // A blocked step cannot rotate the entire animal on planted feet.
     if(last && (grounded||d.source.surface==='mud') && last.distanceToSquared(p)<1e-10)
       body.rotation.y=oldYaw;
-    if(body.userData.fitSnake&&mode!=='swim'&&!d.mountedVertically)body.userData.fitSnake();
+    if((advance||!last||!last.equals(p))&&body.userData.fitSnake&&mode!=='swim'&&!d.mountedVertically)body.userData.fitSnake();
     (body.userData.lastSafe??=new T.Vector3()).copy(p);
-    occupied.push({p,r});
+    occupied.push(u.residentFootprint??={p,r});
   }
 
   function activityFor(id,f,item){
@@ -4669,10 +5143,22 @@
     const info=animalPlacement(id);
     if(!info)return null;
     const f=forecast.read(currentSeason,currentNight);
-    const scheduled=window.wildlifeBehavior(id,f)||null;
-    const activity=activityFor(id,f,info);
     const model=animals.get(id);
+    const scheduled=model?.userData.missingCover?null:window.wildlifeBehavior(id,f);
+    const activity=activityFor(id,f,info);
+    const cover=model?.userData.cover;
+    const label=cover?.kind==='leaf'?'落叶层':cover?.kind;
+    let verb=scheduled?.type||'避雨';
+    if(cover?.snake){
+      if(scheduled?.mode==='hibernate')verb='盘紧身体越冬，缓慢呼吸';
+      else if(scheduled?.mode==='ambush')verb='盘身伏击，探头守候';
+      else verb+='，盘紧身体，微微探头';
+    }else if(scheduled?.mode==='hibernate'){
+      verb=id==='SHW001'?'蜷成一团冬眠，背部轻轻起伏':verb+'，呼吸轻缓';
+    }else if(cover?.kind==='枝叶')verb='缩颈收翅，停在枝间避雨';
+    else if(id==='SHW004')verb+='，伏低身体，偶尔动动耳朵';
     return {
+      poseText:cover&&verb?label+' · '+verb:model?.userData.missingCover?'停下来观察四周':null,
       id,type:scheduled?.type||null,mode:scheduled?.mode||null,description:scheduled?.description||'',
       activity:model?.userData.mode||activity,visible:!!model?.visible,preset:f.preset,light:f.light,
     };
@@ -4973,6 +5459,7 @@
     if(gpuBusy()){clockLast-=dt*1000;return}
     // Paused QA/photo mode: keep rendering and camera control, freeze simulation
     // time so animals, weather and walking stay exactly where they were.
+    flushWaterStroke();
     if (paused) { renderer.render(scene, camera); return; }
     elapsed += dt;
     if (seaUniform) seaUniform.t.value = elapsed;
@@ -5015,6 +5502,12 @@
     f.morning=isMorning;f.sunX=sun.position.x;
     forecast.update(f,elapsed,camera.position,walking,roomReturn);
     occupied.length=0;
+    residentTick++;
+    if(animals.size>=12){
+      camera.updateMatrixWorld();
+      residentView.setFromProjectionMatrix(residentMatrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    }
+    reservedCover.clear();
     for(const [id,model] of animals){
       const d=model.userData;
       const activity=activityFor(id,f,d.source);
@@ -5022,21 +5515,43 @@
       const phase=f.preset+':'+f.light;
       if(visitorId===id)d.visitPhase=phase;
       else if(d.visitPhase!==phase)d.visitPhase=null;
-      const mode=activity==='away'&&d.visitPhase===phase?'alert':activity;
+      let mode=activity==='away'&&d.visitPhase===phase?'alert':activity;
       d.mode=mode;
+      const key=phase+':'+mode+':'+coverRevision;
+      if(d.coverKey!==key){
+        d.coverKey=key;
+        const plans=shelterPlan(id,d,f,mode);
+        d.missingCover=!plans&&(hiddenActions.has(mode)||(id==='SHW004'&&mode==='alert'&&/灌/.test(window.wildlifeBehavior(id,f)?.location||'')));
+        [model,...d.friends].forEach((body,i)=>{
+          const u=body.userData;
+          if(u.cover&&!plans?.[i]){
+            body.position.copy(u.preCover);body.quaternion.copy(u.preRotation);
+          }
+          if(plans&&!u.cover){u.preCover=body.position.clone();u.preRotation=body.quaternion.clone();}
+          u.cover=plans?.[i]||null;
+          u.hideHome=u.cover?.p;u.hideAlert=!!u.cover&&mode==='alert';
+          u.lastSafe=null;
+        });
+      }
+      if(d.missingCover)d.mode=mode='alert';
+      if(d.supportGroup&&['rock','brook'].includes(d.source.surface))
+        d.supportGroup.visible=!d.cover&&!(d.fitSnake&&['hunt','forage','stalk','swim'].includes(mode));
+      if(d.cover)reservedCover.add(d.cover.slot);
+      for(const other of d.friends)if(other.userData.cover)reservedCover.add(other.userData.cover.slot);
       model.visible=d.islandActive=mode!=='away'&&!roomReturn&&!d.noWall;
       for(const other of d.friends){
-        other.visible=model.visible;
-        if(model.visible)stepResident(other,d,elapsed,mode,f);
+        other.visible=model.visible&&(!d.cover||!!other.userData.cover);
+        if(other.visible){
+          stepResident(other,d,elapsed,mode,f);
+          lightAtOpening(other,d);
+        }
         else other.userData.lastSafe=null;
       }
       if(!model.visible){d.lastSafe=null;if(d.insect)d.insect.visible=false;hideStageProps(model,d);continue}
       const clock=d.showStart===undefined?elapsed:d.showStart+(elapsed-d.showStart)*.42;
       stepResident(model,d,clock,mode,f);
       updateStageProps(id,model,d,mode,elapsed,f);
-      d.discoveryAnchor.copy(model.position);
-      d.discoveryAnchor.y+=d.crown;
-      if(d.wallNormal)d.discoveryAnchor.addScaledVector(d.wallNormal,.045);
+      lightAtOpening(model,d);
     }
     lightClock.value=elapsed;
     followLights?.(currentNight);
@@ -5139,7 +5654,7 @@
       },
       wardrobeSite(){return {...cabinSeed,openGround,heightAt,cellCenter,size:currentSize,cell:CELL}},
       roomFloorY(){return cabinGroup?cabinGroup.position.y:.012},
-      portrait(id,screen,reduced){
+      portrait(id,screen,reduced,social=false){
         const model=animals.get(id);
         if(!model)return null;
         const box=animalWorldBox(model);
@@ -5168,7 +5683,7 @@
           last=now;
           const phase=progress===3?1:progress%1;
           data.showPhase=phase;
-          if(data.glance!==undefined){
+          if(data.glance!==undefined&&!data.cover){
             model.morphTargetInfluences[data.glance]=Math.sin(phase*Math.PI)**4;
             if(id==='SHW004')model.morphTargetInfluences[0]=.18*Math.sin(phase*12.566)+.55*Math.exp(-(((phase-.44)/.06)**2));
           }
@@ -5187,7 +5702,7 @@
             if(!node.isMesh||node.userData.stageProp)return;
             if(!node.geometry.boundingBox)node.geometry.computeBoundingBox();
             transform.multiplyMatrices(cam.matrixWorldInverse,node.matrixWorld);
-            if(node===model&&data.glance!==undefined){
+            if(node===model&&(data.glance!==undefined||data.fitSnake)){
               const positions=node.geometry.attributes.position,point=new T.Vector3();
               for(let k=0;k<positions.count;k+=4)viewBox.expandByPoint(point.fromBufferAttribute(positions,k).applyMatrix4(transform));
             }else viewBox.union(part.copy(node.geometry.boundingBox).applyMatrix4(transform));
@@ -5203,7 +5718,28 @@
           cam.lookAt(center);
           key.position.set(3,5,4).applyQuaternion(orientation);
           rim.position.set(-3,3,-4).applyQuaternion(orientation);
+          const mate=social&&data.friends.find(m=>m.visible);
+          if(!mate){portraitRenderer.render(stage,cam);return}
+          const w=screen.width,h=screen.height,slot=stage.children.length-1;
+          const nod=Math.sin(phase*Math.PI*4),span=w*(.51+.033*nod);
+          portraitRenderer.setViewport(w*.03,h*.24,span,h*.52);
           portraitRenderer.render(stage,cam);
+          const box=animalWorldBox(mate);
+          if(box){
+            stage.children[slot]=mate;
+            box.getCenter(center);
+            mate.getWorldQuaternion(orientation);
+            axis.set(-.38,.15,-1).normalize().applyQuaternion(orientation);
+            cam.position.copy(center).addScaledVector(axis,radius*4);
+            cam.lookAt(center);
+            portraitRenderer.autoClear=false;
+            portraitRenderer.clearDepth();
+            portraitRenderer.setViewport(w*.97-span,h*(.24+.035*nod),span,h*.52);
+            portraitRenderer.render(stage,cam);
+            portraitRenderer.autoClear=true;
+            stage.children[slot]=model;
+          }
+          portraitRenderer.setViewport(0,0,w,h);
         }
         draw(started);
         return {x,y,stop(){
@@ -5292,8 +5828,8 @@
         walk.yaw=Math.atan2(walk.x-center.x,walk.z-center.z);
         follow(true);return true;
       },
-      sightings,weathersFor,currentBehavior,canWalk:(x,y)=>!!landing(x,y),playerFree,
-      animalDistance(id){const m=animals.get(id);return m?.visible?Math.hypot(m.position.x-walk.x,m.position.z-walk.z):Infinity},
+      sightings,weathersFor,currentBehavior,behaviorGlow(id,on){const m=animals.get(id);if(m)m.userData.behaviorGlow=on},canWalk:(x,y)=>!!landing(x,y),playerFree,
+      animalDistance(id){const m=animals.get(id);return m?Math.min(...[m,...m.userData.friends].filter(b=>b.visible).map(b=>Math.hypot(b.position.x-walk.x,b.position.z-walk.z))):Infinity},
       get player(){return {x:walk.x,z:walk.z,yaw:walk.yaw}},
       get lyra(){return lyraActor;},
       greetLyra(){if(!lyraActor||!lyraActor.greet())return false;lyraGreetAt=elapsed;return true;},
@@ -5304,8 +5840,8 @@
         walk.x=point.x;walk.z=point.z;walk.keys.clear();updateWalkCamera();
       },
       openDoor(){if(cabinModel)cabinModel.open=true},enterRoom,exitRoom,hitsShelf,hitsWallMap,get indoors(){return !!roomReturn},setBrush, pickCell, pickCabin, pickLyra, pickAnimal,
-      rotate, zoom, walkZoom, toggleTopView, toggleWalking, walkLook,
-      setIsland, setCabin, setSeason, setDusk, setNight, syncAnimals,
+      updateBuildLimit:size=>fitCameraSize(size,false,true),rotate, zoom, panView, previewCell, clearStroke, walkZoom, toggleTopView, toggleWalking, walkLook,
+      setHintLights, setIsland, setCabin, setSeason, setDusk, setNight, syncAnimals,
       cellCenter, fitCamera, fitCameraSize, setMaxGuide,
       // QA / photo-mode API (see helper implementations above)
       setPaused, getPaused(){return paused;},

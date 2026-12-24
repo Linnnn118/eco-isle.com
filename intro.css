@@ -65,3 +65,20 @@
 }
 html[data-skip-opening] #opening,
 html[data-skip-opening] #title-menu { display: none !important; }
+
+#isle-title {
+  position:absolute; inset:4.2% 0 auto; z-index:4; margin:0; pointer-events:none;
+  text-align:center; color:#234e43; letter-spacing:.16em; padding-left:.16em;
+  font:600 clamp(22px,min(6.4vh,9vw),76px)/1.12 "STKaiti","KaiTi","Songti SC",serif;
+  text-shadow:0 2px 0 #fff9e6,0 0 16px #fff9e6;
+}
+#isle-title span {
+  display:flex; align-items:center; justify-content:center; gap:1em;
+  margin-top:.45em; color:#846334; font:600 .29em/1 Georgia,serif;
+  text-transform:uppercase; letter-spacing:.45em;
+}
+#isle-title span::before,#isle-title span::after {
+  content:""; width:3.5em; height:1px; background:linear-gradient(90deg,transparent,#af925b);
+}
+#isle-title span::after { transform:rotate(180deg); }
+#opening:has(+ #title-menu[hidden]) #isle-title { display:none; }

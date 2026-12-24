@@ -98,6 +98,23 @@
     };
   }
 
+  // Resample a widening spiral by arc length. The last bend opens
+  // towards +X so the snout can reach the mouth of a real gap.
+  function coilCentersFor(length,width,count){
+    const turns=Math.max(.92,Math.min(2.1,Math.sqrt(length/(width*8.8))-.38));
+    const path=new T.CatmullRomCurve3(Array.from({length:101},(_,i)=>{
+      const u=i/100,a=(u-1)*turns*2*Math.PI,r=.32+.68*u;
+      return new T.Vector3(r*Math.cos(a)+.28*u**18,0,r*Math.sin(a));
+    }));
+    const scale=length/path.getLength();
+    return path.getSpacedPoints(count).map((p,i)=>{
+      const t=i/count;
+      p.multiplyScalar(scale);
+      p.y=width*(.2+.8*smoothstep(t,0,.65))+.004+.028*t**12;
+      return p;
+    });
+  }
+
   // Rebuilding the island rebinds existing meshes, sometimes twice for a
   // land/water pair. Never treat the last animated pose as the bind pose.
   const snakeRest=new WeakMap();
@@ -116,7 +133,8 @@
     normals.setUsage(T.DynamicDrawUsage);
     const origin=model.position.clone(),scale=model.scale.x;
     const wrap=item.pose==='wrap';
-    const coiled=['coil','hidden','wrap'].includes(item.pose);
+    const baseCoiled=['coil','hidden'].includes(item.bindPose||item.pose);
+    const coiled=baseCoiled||wrap;
     const width=item.id==='SHW034'?.050:item.shape==='thick'||item.shape==='viper'?.103:item.shape==='slender'?.045:.070;
     const variant=Math.sin(Number(item.id.slice(3))*1.81);
     const curve=new T.CatmullRomCurve3(Array.from({length:31},(_,i)=>{
@@ -143,6 +161,12 @@
       newFrames.push(frame());
       setFrame(oldFrames[i],curve.getTangentAt(t));
     }
+    let restLength=0;
+    for(let i=1;i<=ringCount;i++)restLength+=oldCenters[i].distanceTo(oldCenters[i-1]);
+    const coilCenters=coilCentersFor(restLength,width,ringCount);
+    const snoutLength=width*(item.shape==='viper'?1.10:item.shape==='thick'?1.07:item.shape==='slender'?.95:1)*2.28;
+    model.userData.coilReach=(coilCenters[ringCount].x+snoutLength*.48)*scale;
+    const snoutBasis=new T.Matrix4();
     // Tube triangles repeat ring vertices after merging. Match the tessellation's six indices per quad.
     const rings=Uint8Array.from({length:position.count},(_,i)=>{
       const row=Math.floor(i/(radialCount*6));
@@ -195,44 +219,57 @@
     const travel=tracks(origin,item.surface,waterDistance,creek,
       item.surface==='rock'||item.surface==='brook'?.60:item.surface==='mud'?.46:.69,false);
     const centerTangent=new T.Vector3();
-    let previous=0,cycle=variant*5,bodyLength=coiled?0:1,heading=model.rotation.y;
+    let lastMode,previous=0,cycle=variant*5,coilBlend=baseCoiled?1:0,heading=model.rotation.y;
     let journey=0,swimClock=0,amplitude=.065;
     return (time,mode)=>{
-      if(previous&&time-previous<.016)return;
+      if(previous&&time>=previous&&time-previous<.016&&lastMode===mode)return;
+      lastMode=mode;
       if(!previous)model.geometry.boundingBox?.expandByScalar(.85);
       const dt=.54*(previous?Math.min(.075,time-previous):1/60);
       previous=time;
       swimClock+=dt;
       time=swimClock;
-      const winter=item.id==='SHW042'&&mode==='hibernate';
+      const hiding=['shelter','hide','hibernate'].includes(mode);
       const swimming=item.id==='SHW035'&&mode==='swim';
-      let move=wrap||mode==='coil'||item.id==='SHW042'||item.id==='SHW035'||item.id==='SHW034'?null:travel(dt,model.position,heading);
-      if(item.id==='SHW035'&&!swimming){model.position.copy(origin);heading=.2;}
-      if(item.id==='SHW042'){
-        journey=winter||model.userData.nearBank===false?0:Math.min(1,journey+dt/27);
-        const u=winter?1:smoothstep(journey,0,1);
+      let move=wrap||mode==='coil'||hiding||item.id==='SHW042'||item.id==='SHW035'||item.id==='SHW034'?null:travel(dt,model.position,heading);
+      if(item.id==='SHW035'&&!swimming&&!hiding){model.position.copy(origin);heading=.2;}
+      if(item.id==='SHW042'&&!hiding){
+        journey=model.userData.nearBank===false?0:Math.min(1,journey+dt/27);
+        const u=smoothstep(journey,0,1);
         model.position.set(origin.x-.87*u,origin.y,origin.z-1.01*u);
         heading=2.28;move=null;
       }
       if(swimming){
-        const a=time*.41;
-        model.position.x=origin.x+.52*(1-Math.cos(a));
-        model.position.z=origin.z+.63*Math.sin(a);
-        heading=Math.atan2(-.63*Math.cos(a),.52*Math.sin(a));move=null;
+        // Keep the full head-to-tail sweep inside the chosen water cell.
+        const a=time*.88+variant,reach=Math.min(.20,Math.max(.055,.64-scale));
+        model.position.x=origin.x-reach*Math.cos(a);
+        model.position.z=origin.z+reach*Math.sin(a);
+        heading=a-Math.PI/2;move=null;
       }
+      const hunting=mode==='hunt'||mode==='forage'||mode==='stalk';
       if(move){
         heading=window.islandStepCurve(model.position,move.from,move.dest,move.t,move.initialYaw);
       }
       if(wrap)heading=0;
       model.rotation.set(0,heading,0);
-      if(!wrap)model.position.y=surface(model.position.x,model.position.z);
-      bodyLength=lerp(bodyLength,!coiled||move?1:0,Math.min(1,dt*(move?2.8:1.4)));
+      if(!wrap&&!hiding)model.position.y=(hunting?ground:surface)(model.position.x,model.position.z);
+      // Coil only when resting/sheltering. A moving snake keeps its full,
+      // arc-length-correct body instead of stretching like modelling clay.
+      const wantCoil=hiding?1:wrap?0:(hiding||mode==='coil'||mode==='tuck'||(baseCoiled&&!move&&!swimming))?1:0;
+      if(hiding)coilBlend=1; else if(wrap)coilBlend=0; else coilBlend+=(wantCoil-coilBlend)*Math.min(1,dt*2.4);
       cycle+=dt*(move?(item.pose==='swim'?13:9):wrap?1.15:.75);
       amplitude+=((move ? .17 : .065)-amplitude)*Math.min(1,dt*4);
       const cos=Math.cos(heading),sin=Math.sin(heading);
       for(let i=0;i<=ringCount;i++){
         const t=i/ringCount,old=oldCenters[i],center=newCenters[i];
         const radius=width*(.20+.80*smoothstep(t,0,.65))*(1-.55*smoothstep(t,.80,.97));
+        if(hiding){
+          const pulse=time*(mode==='hibernate'?.84:2.1)+variant;
+          center.copy(coilCenters[i]).multiplyScalar(1+.014*Math.sin(pulse));
+          center.y+=.005*Math.sin(pulse+t)+.012*t**8*(1+Math.sin(pulse));
+          center.z+=.025*t**9*Math.sin(pulse*.71);
+          continue;
+        }
         if(wrap){
           // A small shift along the same sloping branch keeps the coils in contact.
           const climb=(mode==='shelter'?.004:.034)*Math.sin(cycle*.55);
@@ -241,35 +278,44 @@
           if(t>.84)center.addScaledVector(new T.Vector3(-.64,.53,.52),.065*rest*T.MathUtils.smoothstep(t,.84,1));
           continue;
         }
-        if(winter){
-          const a=t*13.3,r=.205-.132*t;
-          center.set(r*Math.cos(a),.048+.098*t,r*Math.sin(a));
-          continue;
-        }
         if(item.id==='SHW034'){
           const px=origin.x+(old.x*cos+old.z*sin)*scale,pz=origin.z+(-old.x*sin+old.z*cos)*scale;
           center.set(old.x,(surface(px,pz)-model.position.y)/scale+radius+t**9*(.115+.014*Math.sin(time*2)),old.z);
+        } else if(swimming){
+          // Propagate a bend from neck to tail with fixed segment lengths.
+          const bend=(.14+.57*(1-t))*Math.sin(10*t+time*3.7+variant);
+          const prev=newCenters[i-1],step=1.64/ringCount;
+          const x=i?prev.x+step*Math.cos(bend):-.79;
+          const z=i?prev.z+step*Math.sin(bend):-.065*Math.cos(time*3.7+variant);
+          center.set(x,-.045+.029*t+.068*t**8+.005*Math.sin(10*t+time*3.7),z);
           continue;
+        } else {
+          // Travelling wave; the body keeps a constant arc length.
+          const flex=Math.sin(8.8*t+cycle);
+          const x=t*1.58-.79+.035*flex*Math.cos(8.8*t+cycle);
+          const lateralWave=item.id==='SHW042'?Math.sin(t*10+time*1.58)*(.16-.08*t):flex*amplitude*(1.12-.48*t);
+          const z=lateralWave;
+          const px=model.position.x+(x*cos+z*sin)*scale;
+          const pz=model.position.z+(-x*sin+z*cos)*scale;
+          // A travelling body follows terrain, never the isolated basking slab.
+          const contact=((hunting?ground(px,pz):surface(px,pz))-model.position.y)/scale;
+          center.set(x,contact+radius+.009+t**14*(move?.020:.064+.018*Math.sin(time*2.6+variant)),z);
         }
-        if(swimming){
-          center.set(t*1.65-.825,-.046+.104*t**9+.014*Math.sin(10*t+time*4),Math.sin(11*t+time*5.1)*(.16-.12*t));
-          continue;
+        if(coilBlend>.001){
+          const c=coilCenters[i];
+          const breathe=1+.016*Math.sin(time*1.55+variant)*(1-.3*t);
+          center.x=lerp(center.x,c.x*breathe,coilBlend);
+          center.y=lerp(center.y,c.y+.004*Math.sin(time*1.5+t*3+variant),coilBlend);
+          center.z=lerp(center.z,c.z*breathe,coilBlend)+coilBlend*(1-t)*.012*Math.sin(time*1.1+variant);
         }
-
-        // Shorten the reach as each bend tightens, keeping the head steadier.
-        const flex=Math.sin(8.8*t+cycle);
-        const x=lerp(old.x,t*1.58-.79+.035*flex*Math.cos(8.8*t+cycle),bodyLength);
-        const lateralWave=item.id==='SHW042'?Math.sin(t*10+time*1.58)*(.16-.08*t):flex*amplitude*(1.12-.48*t);
-        const z=lerp(old.z,lateralWave,bodyLength);
-        const px=model.position.x+(x*cos+z*sin)*scale;
-        const pz=model.position.z+(-x*sin+z*cos)*scale;
-        const contact=(surface(px,pz)-model.position.y)/scale;
-        center.set(x,contact+radius+.009+t**14*(move?.020:.064+.018*Math.sin(time*2.6+variant)),z);
       }
       for(let i=0;i<=ringCount;i++){
         centerTangent.copy(newCenters[Math.min(ringCount,i+1)]).sub(newCenters[Math.max(0,i-1)]);
         setFrame(newFrames[i],centerTangent);
       }
+      const tipAxes=newFrames[ringCount];
+      (model.userData.snout??=new T.Vector3()).copy(newCenters[ringCount]).addScaledVector(tipAxes[0],snoutLength).addScaledVector(tipAxes[1],-width*.12);
+      (model.userData.snoutRotation??=new T.Quaternion()).setFromRotationMatrix(snoutBasis.makeBasis(...tipAxes));
       for(let i=0;i<rings.length;i++){
         const j=i*3,ring=rings[i],axes=newFrames[ring];
         delta.copy(newCenters[ring]);
@@ -291,8 +337,12 @@
     if(!ranges)return null;
     const {position,rest:current}=motionBuffer(model);
     const gecko=item.shape==='gecko';
-    const rest=gecko?(model.geometry.userData.geckoRest??=current):current;
-    if(gecko)position.array.set(rest);
+    // Never use a previous animation frame as the next bind pose.
+    const rest=model.geometry.userData.crawlerRest??=current;
+    position.array.set(rest);
+    position.needsUpdate=true;
+    model.geometry.computeBoundingSphere();
+    model.geometry.boundingSphere.radius+=.45;
     const wall=item.surface==='wall';
     const origin=model.position.clone(),scale=model.scale.x;
     const surface=heightSampler(origin,item,ground);
@@ -326,11 +376,12 @@
     }
     if(wall)onSurface();
     return (time,mode)=>{
+      if(time<previous)previous=0;
       if(previous&&time-previous<.028)return;
       if(!previous)model.geometry.boundingBox?.expandByScalar(.40);
       const dt=previous?Math.min(.075,time-previous):1/60;
       previous=time;
-      const move=mode==='alert'?null:travel(dt*(mode==='shelter'?.34:1),wall?wallPosition:model.position,heading);
+      const move=['alert','hide','shelter','hibernate'].includes(mode)?null:travel(dt*(mode==='shelter'?.34:1),wall?wallPosition:model.position,heading);
       const progress=move?.progress??1;
       if(move){
         const {from,dest,t}=move;
@@ -348,14 +399,14 @@
         const phase=(stepCount*(move?.t??1)+(leg===0||leg===3?0:.5))%1;
         const swing=smoothstep(phase,.53,1);
         // During stance, pulling the toe back matches the advancing torso.
-        foot.x=(.265-phase+swing)*distance/stepCount*envelope;
-        foot.y=Math.sin(swing*Math.PI)*(wall?.052:.133)*envelope;
+        foot.x=(.265-phase+swing)*Math.min(.39,distance/stepCount)*envelope;
+        foot.y=Math.sin(swing*Math.PI)*(wall?.052:.073)*envelope;
         foot.z=Math.sign(foot.baseZ)*Math.sin(swing*Math.PI)*(wall?.032:.063)*envelope;
         if(!wall){
           const x=foot.baseX+foot.x,z=foot.baseZ+foot.z;
           const worldX=(x*cos+z*sin)*scale+model.position.x;
           const worldZ=(-x*sin+z*cos)*scale+model.position.z;
-          foot.y+=(surface(worldX,worldZ)-model.position.y)/scale-.005;
+          foot.y+=T.MathUtils.clamp((surface(worldX,worldZ)-model.position.y)/scale-.005,-.048,.052);
         }
       }
       for(let i=0;i<position.count;i++){

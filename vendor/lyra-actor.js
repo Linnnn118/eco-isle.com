@@ -109,6 +109,11 @@
       this.walkFrom = null;
       this.walkStartedAt = 0;
       this.walkClipActive = false;
+      this.walkRig = null;
+      this.walkLegs = null;
+      this.walkCycle = 0;
+      this.walkPrevCycle = undefined;
+      this.arriveTurn = null;
       this.fieldKit = null;
       this.fieldEasel = null;
       this.fieldTelescope = null;
@@ -635,55 +640,69 @@
       backHair.position.copy(hair.position);
       this.bones.head.add(backHair);
       this.looseLocks=[];
-      // Stagger lengths and wave phases along the back silhouette.
-      for(let i=-6;i<=6;i++){
-        const a=i*.227,phase=i*2.41;
-        const path=new T.CatmullRomCurve3(Array.from({length:12},(_,j)=>{
-          const t=j/11,spread=.47+.125*Math.sin(t*2.52);
-          return new T.Vector3(Math.sin(a)*spread+.045*Math.sin(phase+t*8)*t,
-            -t*(.99+.092*Math.cos(phase)),
-            -.135-Math.cos(a)*(.39+.13*Math.sin(t*2.7))-.128*t+.042*Math.sin(t*9+phase));
-        }));
-        const geo=new T.TubeGeometry(path,28,.102,10);
-        const attr=geo.attributes.position;
-        for(let j=0;j<attr.count;j++){
-          const t=Math.floor(j/11)/28;
-          const p=new T.Vector3().fromBufferAttribute(attr,j).lerp(path.getPointAt(t),
-            .94*T.MathUtils.smoothstep(t,.46,1)+.93*(1-T.MathUtils.smoothstep(t,0,.22)));
-          attr.setXYZ(j,p.x,p.y,p.z);
+      // A recessed core hides scan seams. Broad roots open into layered
+      // S-curves, with narrower, offset waves framing the temples.
+      const core=new T.Mesh(new T.SphereGeometry(1,36,24),mat);
+      core.position.set(0,-.31,-.37);
+      core.scale.set(.566,.59,.375);
+      backHair.add(core);
+      const waves=new T.MeshStandardMaterial({color:0x543629,roughness:.71});
+      waves.onBeforeCompile=shader=>{
+        shader.vertexShader='varying vec2 lockUV;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+          '#include <begin_vertex>\n lockUV=uv;');
+        shader.fragmentShader='varying vec2 lockUV;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+          #include <color_fragment>
+          float arc=lockUV.y*6.283185;
+          float strand=arc+.085*sin(6.*lockUV.x+arc);
+          float fine=sin(21.*strand+sin(5.*strand))*.046+sin(37.*strand)*.027;
+          float sheen=pow(max(0.,cos(11.*lockUV.x+.45*sin(arc))),6.);
+          diffuseColor.rgb*=.89+.09*cos(5.*strand)+fine+.13*sheen;
+          diffuseColor.rgb*=.82+.26*smoothstep(.04,.66,lockUV.x);
+        `);
+      };
+      const addWave=(points,width,depth,phase)=>{
+        const curve=new T.CatmullRomCurve3(points);
+        const rows=26,sides=12;
+        const g=new T.TubeGeometry(curve,rows,1,sides,false);
+        const pos=g.attributes.position;
+        for(let j=0;j<=rows;j++){
+          const t=j/rows,c=curve.getPointAt(t),twist=.32*Math.sin(5*t+phase);
+          const taper=(.22+.78*T.MathUtils.smoothstep(t,0,.26))*(1-.994*T.MathUtils.smoothstep(t,.55,1));
+          for(let k=0;k<=sides;k++){
+            const a=2*Math.PI*k/sides+twist;
+            const p=c.clone().addScaledVector(g.normals[j],-Math.cos(a)*width*taper)
+              .addScaledVector(g.binormals[j],Math.sin(a)*depth*taper);
+            pos.setXYZ(j*(sides+1)+k,p.x,p.y,p.z);
+          }
         }
-        geo.computeVertexNormals();
-        const lock=new T.Mesh(geo,mat);
+        g.computeVertexNormals();
+        const lock=new T.Mesh(g,waves);
+        lock.castShadow=lock.receiveShadow=true;
         backHair.add(lock);this.looseLocks.push(lock);
-      }
-      const nape=new T.SphereGeometry(1,20,16);
-      // A continuous inner layer behind the fragmented scan, with tapered waves.
-      const liningBack=new T.Mesh(nape,mat);
-      liningBack.position.set(0,-.31,-.335);
-      liningBack.scale.set(.595,.64,.347);
-      backHair.add(liningBack);
-      for(const side of [-1,1]){
-        const curve=new T.CatmullRomCurve3(Array.from({length:13},(_,i)=>{
-          const t=i/12;
-          return new T.Vector3(side*(.458+.081*Math.sin(Math.PI*t)+.03*Math.sin(11*t)),
-            .032-.88*t,-.045-.245*t+.074*Math.sin(12*t));
-        }));
-        const strand=new T.TubeGeometry(curve,32,.153,12);
-        const pos=strand.attributes.position;
-        for(let i=0;i<pos.count;i++){
-          const t=Math.floor(i/13)/32;
-          const p=new T.Vector3().fromBufferAttribute(pos,i).lerp(curve.getPointAt(t),T.MathUtils.smoothstep(t,.63,1));
-          pos.setXYZ(i,p.x,p.y,p.z);
+      };
+      for(let layer=0;layer<2;layer++){
+        const n=layer?14:13;
+        for(let i=0;i<n;i++){
+          const a=(i/(n-1)-.5)*(layer?3.06:2.89),phase=i*2.4+layer*.82;
+          const length=(layer?.94:1.105)+.069*Math.cos(phase)-.085*Math.abs(Math.sin(a));
+          const points=Array.from({length:14},(_,j)=>{
+            const t=j/13,body=Math.sin(t*Math.PI),bend=Math.sin(t*8.4+phase*.21);
+            const spread=.453+.117*body+.056*layer+.041*t*bend;
+            const depth=.415+.144*body+.088*layer+.055*t*Math.cos(9*t+phase);
+            return new T.Vector3(Math.sin(a)*spread+.037*t*Math.sin(8*t+phase),
+              .083-length*t,-.134-Math.cos(a)*depth-.14*t+.048*bend);
+          });
+          addWave(points,layer?.076:.112,layer?.064:.098,phase);
         }
-        strand.computeVertexNormals();
-        backHair.add(new T.Mesh(strand,mat));
       }
-      for(let i=-3;i<=3;i++){
-        const curl=new T.Mesh(nape,mat);
-        curl.position.set(.148*i,-.61+.012*Math.cos(i*3),-.27+.012*i*i);
-        curl.scale.set(.205,.43-.012*Math.abs(i),.19);
-        curl.rotation.z=.07*i;
-        backHair.add(curl);
+      for(const side of [-1,1])for(let i=0;i<4;i++){
+        const phase=i*.83+side*.24;
+        const points=Array.from({length:14},(_,j)=>{
+          const t=j/13;
+          return new T.Vector3(side*(.496+.115*Math.sin(Math.PI*t)+.042*Math.sin(8*t+phase)+i*.008),
+            .072-(.86+.058*i)*t,.176-i*.108-.245*t+.073*Math.sin(9*t+phase));
+        });
+        addWave(points,.082-i*.006,.066,phase);
       }
       // Flare into the shoulders and under the jaw in neck-bone space.
       const profile=[[.17,-.13],[.161,-.09],[.135,-.055],[.119,-.01],
@@ -748,6 +767,11 @@
       this.group.visible = true;
       this.walkClipActive = false;
       this.walkFrom = null;
+      this.walkRig = null;
+      this.walkLegs = null;
+      this.walkCycle = 0;
+      this.walkPrevCycle = undefined;
+      this.arriveTurn = null;
       if (!this.inside && this.explore.phase === 'walk') {
         // A seasonal reload should not teleport her out of the tour.
         this.group.updateMatrixWorld(true);
@@ -905,6 +929,19 @@
       const walk = this.actions.Walk;
       this.mixer.stopAllAction();
       for (const action of Object.values(this.actions)) action.stop();
+      // Start a quarter cycle in: the support foot is under the body (so a
+      // turn at departure cannot strand it) and the other foot is already
+      // lifting into the first step.
+      this.walkCycle = .25;
+      this.walkLegs = null;
+      this.walkPrevCycle = undefined;
+      this.arriveTurn = null;
+      this.baseName = 'Walk';
+      // The scanned Walk clip lifts both feet through the whole cycle and its
+      // natural cadence is far slower than the tour speed, so it skates badly.
+      // When the leg rig is usable the walk is posed procedurally (_poseWalk);
+      // the clip only remains as a fallback for a rig without legs.
+      if (this._hasWalkLegs()) { this.walkClipActive = true; return; }
       if (!walk) { this.walkClipActive = false; return; }
       walk.reset();
       walk.setLoop(T.LoopRepeat, Infinity);
@@ -914,13 +951,15 @@
       walk.setEffectiveWeight(1);
       walk.play();
       this.walkClipActive = true;
-      this.baseName = 'Walk';
     }
 
     _stopWalkClip() {
       this.mixer.stopAllAction();
       for (const action of Object.values(this.actions)) action.stop();
       this.walkClipActive = false;
+      this.walkCycle = 0;
+      this.walkLegs = null;
+      this.walkPrevCycle = undefined;
     }
 
     _beginWalk(walkingHome) {
@@ -930,6 +969,7 @@
       this.explore.pathIndex = 0;
       this.explore.poseBlend = null;
       this.poseBlend = null;
+      this.arriveTurn = null;
       this.walkFrom = this._captureQuats();
       this.walkStartedAt = this.time;
       this._startWalkClip();
@@ -1011,6 +1051,7 @@
 
     _arriveWalk() {
       const from = this._captureQuats();
+      const fromYaw = this.group.quaternion.clone();
       this._stopWalkClip();
       this.walkFrom = null;
       this.poseBlend = { from, start: this.time, duration: .38 };
@@ -1023,6 +1064,9 @@
         this.explore.path = [];
         this.explore.fieldStreak = 0;
         this._applyStation();
+        // _applyStation snaps the yaw; keep the walking heading and let the
+        // home branch turn her smoothly to the easel instead of a pivot.
+        this.group.quaternion.copy(fromYaw);
         this.outsideAction = Math.random() < .55 ? 'paint' : 'notes';
         this.stageEnd = this.time + (this.outsideAction === 'paint' ? 13 : 10);
         this.explore.nextDepartAt = this.time + 6 + Math.random() * 6;
@@ -1032,6 +1076,7 @@
           this.explore.phase = 'home';
           this.explore.atHome = true;
           this._applyStation();
+          this.group.quaternion.copy(fromYaw);
           this._stopWalkClip();
           return;
         }
@@ -1045,6 +1090,9 @@
         this.explore.fieldStreak = (this.explore.fieldStreak || 0) + 1;
         this.group.position.set(spot.x, spot.y, spot.z);
         this.group.quaternion.setFromAxisAngle(new T.Vector3(0, 1, 0), spot.yaw || 0);
+        // Turn to the field pose over a few frames while the legs settle.
+        this.arriveTurn = { from: fromYaw, to: this.group.quaternion.clone(), start: this.time, duration: .32 };
+        this.group.quaternion.copy(fromYaw);
       }
       this.group.updateMatrixWorld(true);
     }
@@ -1356,35 +1404,262 @@
       }
     }
 
+    _hasWalkLegs() {
+      return !!(this.basePose && this.bones.root &&
+        this.bones.thighL && this.bones.shinL && this.bones.footL &&
+        this.bones.thighR && this.bones.shinR && this.bones.footR);
+    }
+
+    // Rest measurements of the leg chain, taken once per installed model.
+    _measureWalkRig() {
+      if (this.walkRig) return this.walkRig;
+      if (!this._hasWalkLegs()) return null;
+      this._restoreBase();
+      this.model.updateMatrixWorld(true);
+      this.group.updateMatrixWorld(true);
+      const gq = this.group.getWorldQuaternion(new T.Quaternion());
+      const inv = this.group.matrixWorld.clone().invert();
+      const local = name => this.bones[name].getWorldPosition(new T.Vector3()).applyMatrix4(inv);
+      const rel = name => gq.clone().invert().multiply(this.bones[name].getWorldQuaternion(new T.Quaternion()));
+      const legLen = local('thighL').distanceTo(local('footL'));
+      // Step length equals the leg length; the foot cycle then advances with
+      // real distance and the hip drops enough for the leading leg to reach.
+      const step = Math.max(.42, Math.min(.62, legLen));
+      const reach = step * .5 + .018;
+      this.walkRig = {
+        legLen, step, half: step * .5, cycle: step * 2,
+        dropBase: .006,
+        dropBob: Math.max(0, legLen - Math.sqrt(Math.max(.01, legLen * legLen - reach * reach))),
+        lift: Math.max(.05, Math.min(.11, legLen * .16)),
+        footRest: { L: local('footL'), R: local('footR') },
+        footQuat: { L: rel('footL'), R: rel('footR') },
+        rootY: this.bones.root.position.y,
+      };
+      return this.walkRig;
+    }
+
+    // Rotate a bone around a character-relative axis (unlike _rot, which uses
+    // world axes and is meant for poses at a fixed station).
+    _rotRel(name, axis, angle) {
+      const bone = this.bones[name];
+      if (!bone || Math.abs(angle) < 1e-5) return;
+      const v = new T.Vector3(axis[0], axis[1], axis[2])
+        .applyQuaternion(this.group.getWorldQuaternion(new T.Quaternion()))
+        .applyQuaternion(bone.parent.getWorldQuaternion(new T.Quaternion()).invert());
+      bone.quaternion.premultiply(new T.Quaternion().setFromAxisAngle(v, angle));
+      this.model.updateMatrixWorld(true);
+    }
+
+    _walkLocalPoint(x, z) {
+      return this.group.localToWorld(new T.Vector3(x, 0, z));
+    }
+
+    _walkGroundY(p, rig, onTerrain, side) {
+      const base = this.group.position.y + rig.footRest[side].y;
+      if (!onTerrain || !this.bridge?.heightAt) return base;
+      // Follow the island height field only gently. The group's own height
+      // easing handles big steps (such as leaving the raised landing); a hard
+      // per-foot terrain snap would make her squat before the body descends.
+      const terrain = this.bridge.heightAt(p.x, p.z) + .02;
+      return base + T.MathUtils.clamp(terrain - this.group.position.y, -.025, .025);
+    }
+
+    // Two-bone solve for one leg. The ankle target is in world space; the knee
+    // is pushed towards the character's forward axis and the sole is kept level.
+    _solveWalkLeg(side, target, pitch, rig) {
+      const thigh = this.bones['thigh' + side], shin = this.bones['shin' + side], foot = this.bones['foot' + side];
+      if (!thigh || !shin || !foot) return;
+      const hip = thigh.getWorldPosition(new T.Vector3());
+      const knee = shin.getWorldPosition(new T.Vector3());
+      const ankle = foot.getWorldPosition(new T.Vector3());
+      const l1 = hip.distanceTo(knee), l2 = knee.distanceTo(ankle);
+      const to = target.clone().sub(hip);
+      const raw = to.length();
+      if (raw < 1e-5 || l1 < 1e-5 || l2 < 1e-5) return;
+      const dir = to.multiplyScalar(1 / raw);
+      const dist = Math.max(Math.abs(l1 - l2) + 1e-4, Math.min(l1 + l2 - .003, raw));
+      const along = (l1 * l1 - l2 * l2 + dist * dist) / (2 * dist);
+      const height = Math.sqrt(Math.max(0, l1 * l1 - along * along));
+      const gq = this.group.getWorldQuaternion(new T.Quaternion());
+      const pole = new T.Vector3(0, .08, 1).applyQuaternion(gq);
+      const perp = pole.sub(dir.clone().multiplyScalar(pole.dot(dir)));
+      if (perp.lengthSq() < 1e-6) perp.set(0, 1, 0).applyQuaternion(gq).sub(dir.clone().multiplyScalar(dir.y));
+      perp.normalize();
+      const kneeTarget = hip.clone().addScaledVector(dir, along).addScaledVector(perp, height);
+      this._rotateBoneDirection(thigh, knee.clone().sub(hip), kneeTarget.clone().sub(hip));
+      const kneeNow = shin.getWorldPosition(new T.Vector3());
+      const ankleNow = foot.getWorldPosition(new T.Vector3());
+      this._rotateBoneDirection(shin, ankleNow.clone().sub(kneeNow), target.clone().sub(kneeNow));
+      const footWorld = this.group.getWorldQuaternion(new T.Quaternion())
+        .multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), pitch))
+        .multiply(rig.footQuat[side]);
+      const parentQ = foot.parent.getWorldQuaternion(new T.Quaternion());
+      foot.quaternion.copy(parentQ.invert().multiply(footWorld));
+      this.model.updateMatrixWorld(true);
+    }
+
+    _applyWalkBlend() {
+      if (!this.walkFrom) return;
+      const progress = Math.min(1, (this.time - this.walkStartedAt) / .32);
+      const ease = progress * progress * (3 - 2 * progress);
+      if (progress >= 1) { this.walkFrom = null; return; }
+      for (const name of BONES) {
+        const bone = this.bones[name];
+        const from = this.walkFrom.get(name);
+        if (!bone || !from) continue;
+        const to = bone.quaternion.clone();
+        bone.quaternion.copy(from).slerp(to, ease);
+      }
+    }
+
+    // Pose Lyra for one walking frame. `moved` is the horizontal distance her
+    // body actually covered since the previous frame, so the gait phase (and
+    // every foot contact) follows distance rather than time. That is what
+    // removes the skating: while a foot is in stance its target is a fixed
+    // world point, and the body travels over it. `onTerrain` switches between
+    // the island height field and the flat cabin floor.
+    _poseWalk(dt, moved, onTerrain = true, turned = 0) {
+      if (this._hasWalkLegs()) {
+        const rig = this._measureWalkRig();
+        // Turns also take steps: a pivoting body advances the gait slightly so
+        // the planted foot is picked up before it can be left far behind.
+        const advance = moved + Math.abs(turned) * .45;
+        this.walkCycle = ((this.walkCycle || 0) + advance / rig.cycle) % 1;
+        const u = this.walkCycle;
+        // If a large frame or a fast turn jumped most of a step, re-seat both
+        // feet under the body instead of keeping an anchor from two steps ago.
+        const prevU = this.walkPrevCycle;
+        const jump = prevU === undefined ? 0 : (u - prevU + 1) % 1;
+        if (jump > .42) this.walkLegs = null;
+        this.walkPrevCycle = u;
+        this._restoreBase();
+        // _updateWalk has already moved/turned the group this frame; refresh its
+        // world matrix before targets and IK are solved in world space.
+        this.group.updateMatrixWorld(true);
+        this.model.updateMatrixWorld(true);
+        const root = this.bones.root;
+        // Pelvis bob: lowest when the legs are spread at contact, highest over
+        // the straight support leg. The foot IK below makes the feet compensate.
+        const bob = rig.dropBase + rig.dropBob * (.5 + .5 * Math.cos(u * Math.PI * 4));
+        root.position.y = rig.rootY - bob / SCALE;
+        const sway = Math.sin(u * Math.PI * 2);
+        const twice = Math.cos(u * Math.PI * 4);
+        this._rotRel('hips', Y, .045 * sway);
+        this._rotRel('spine', X, .06 + .016 * twice);
+        this._rotRel('chest', Y, -.075 * sway);
+        this._rotRel('neck', X, -.024);
+        this._rotRel('head', X, -.03 - .008 * twice);
+        this._rotRel('head', Y, .028 * sway);
+        if (!this.walkLegs) {
+          this.walkLegs = {};
+          for (const side of ['L', 'R']) {
+            const v = (u + (side === 'R' ? .5 : 0)) % 1;
+            const leg = { stance: v < .5, anchor: new T.Vector3(), liftoff: new T.Vector3(), last: new T.Vector3(), pitch: 0 };
+            if (leg.stance) leg.anchor.copy(this._walkLocalPoint(rig.footRest[side].x, rig.half - rig.step * (v / .5)));
+            else leg.liftoff.copy(this._walkLocalPoint(rig.footRest[side].x, -rig.half));
+            leg.last.copy(leg.stance ? leg.anchor : leg.liftoff);
+            this.walkLegs[side] = leg;
+          }
+        }
+        const targets = this._walkTargets || (this._walkTargets = { L: new T.Vector3(), R: new T.Vector3() });
+        for (const side of ['L', 'R']) {
+          const leg = this.walkLegs[side];
+          const v = (u + (side === 'R' ? .5 : 0)) % 1;
+          const stance = v < .5;
+          if (stance !== leg.stance) {
+            if (stance) leg.anchor.copy(leg.last);
+            else leg.liftoff.copy(leg.anchor);
+            leg.stance = stance;
+          }
+          const target = targets[side];
+          if (stance) {
+            // Planted: stay on the world point where the swing ended.
+            target.copy(leg.anchor);
+            target.y = this._walkGroundY(target, rig, onTerrain, side);
+            leg.pitch = 0;
+          } else {
+            const s = (v - .5) / .5;
+            const land = this._walkLocalPoint(rig.footRest[side].x, rig.half);
+            const e = s * s * (3 - 2 * s);
+            target.x = leg.liftoff.x + (land.x - leg.liftoff.x) * e;
+            target.z = leg.liftoff.z + (land.z - leg.liftoff.z) * e;
+            target.y = this._walkGroundY(target, rig, onTerrain, side) + rig.lift * Math.sin(Math.PI * Math.pow(s, .9));
+            leg.pitch = -.22 * Math.sin(Math.PI * s);
+          }
+          leg.last.copy(target);
+        }
+        // If a turn or a slope pushes a foot beyond reach, lower the hips just
+        // enough instead of letting the ankle slide or the leg lock straight.
+        this.model.updateMatrixWorld(true);
+        let extraDrop = 0;
+        for (const side of ['L', 'R']) {
+          // Only the planted foot constrains the pelvis; a swing foot that is
+          // briefly out of reach just trails until it comes forward.
+          if (!this.walkLegs[side].stance) continue;
+          const hip = this.bones['thigh' + side].getWorldPosition(new T.Vector3());
+          const t = targets[side];
+          const horiz2 = (t.x - hip.x) ** 2 + (t.z - hip.z) ** 2;
+          const reach2 = rig.legLen * rig.legLen;
+          if (horiz2 < reach2) {
+            const have = hip.y - t.y, need = Math.sqrt(reach2 - horiz2);
+            if (have > need) extraDrop = Math.max(extraDrop, have - need + .0015);
+          }
+        }
+        if (extraDrop > 0) { root.position.y -= extraDrop / SCALE; this.model.updateMatrixWorld(true); }
+        for (const side of ['L', 'R']) this._solveWalkLeg(side, targets[side], this.walkLegs[side].pitch, rig);
+        this._swingArms();
+        this._applyWalkBlend();
+        return;
+      }
+      // No usable leg rig: keep the bundled clip but scale its cadence to the
+      // distance actually covered, and layer the arm swing on top as before.
+      const walk = this.actions.Walk;
+      this.mixer.update(dt);
+      if (walk) walk.setEffectiveTimeScale(T.MathUtils.clamp(dt > 1e-5 ? moved / dt / .6 : 1, .35, 2.5));
+      this._swingArms();
+      this._applyWalkBlend();
+    }
+
     _updateWalk(dt) {
       if (!this.walkClipActive) {
         this.walkFrom = this._captureQuats();
         this.walkStartedAt = this.time;
         this._startWalkClip();
       }
-      this.mixer.update(dt);
-      this._swingArms();
-      if (this.walkFrom) {
-        const progress = Math.min(1, (this.time - this.walkStartedAt) / .32);
-        const ease = progress * progress * (3 - 2 * progress);
-        if (progress >= 1) this.walkFrom = null;
-        else {
-          for (const name of BONES) {
-            const bone = this.bones[name];
-            const from = this.walkFrom.get(name);
-            if (!bone || !from) continue;
-            const to = bone.quaternion.clone();
-            bone.quaternion.copy(from).slerp(to, ease);
-          }
-        }
-      }
       const path = this.explore.path || [];
-      let target = path[this.explore.pathIndex];
+      const pos = this.group.position;
+      // Heading to the next point, used to slow the stride through sharp turns
+      // so she turns over a planted foot rather than pivoting while moving.
       let yawTarget = null;
-      let remaining = 1.62 * dt;
-      while (target && remaining > 0) {
-        const dx = target.x - this.group.position.x;
-        const dz = target.z - this.group.position.z;
+      for (let i = this.explore.pathIndex; i < path.length; i++) {
+        const dx = path[i].x - pos.x, dz = path[i].z - pos.z;
+        if (Math.hypot(dx, dz) > .001) { yawTarget = Math.atan2(dx, dz); break; }
+      }
+      this._yawEuler = this._yawEuler || new T.Euler();
+      this._yawEuler.setFromQuaternion(this.group.quaternion, 'YXZ');
+      let turnError = 0;
+      if (yawTarget !== null) {
+        turnError = yawTarget - this._yawEuler.y;
+        while (turnError > Math.PI) turnError -= Math.PI * 2;
+        while (turnError < -Math.PI) turnError += Math.PI * 2;
+        turnError = Math.abs(turnError);
+      }
+      // Remaining route length: ease down over the final half metre instead of
+      // stopping dead, while the foot cycle continues to follow real distance.
+      let remaining = 0;
+      for (let i = this.explore.pathIndex; i < path.length; i++) {
+        const p = path[i], prev = i === this.explore.pathIndex ? pos : path[i - 1];
+        remaining += Math.hypot(p.x - prev.x, p.z - prev.z);
+      }
+      const endEase = remaining <= .01 ? 1 : .25 + .75 * T.MathUtils.smoothstep(remaining, 0, .5);
+      const turnEase = 1 - T.MathUtils.smoothstep(turnError, .45, 1.1);
+      let budget = 1.62 * dt * endEase * turnEase;
+      if (remaining <= .02) budget = remaining + .001;
+      const startX = pos.x, startZ = pos.z;
+      let target = path[this.explore.pathIndex];
+      while (target && budget > 0) {
+        const dx = target.x - pos.x;
+        const dz = target.z - pos.z;
         const dist = Math.hypot(dx, dz);
         if (dist < .001) {
           this.explore.pathIndex++;
@@ -1392,31 +1667,35 @@
           continue;
         }
         yawTarget = Math.atan2(dx, dz);
-        if (dist <= remaining) {
-          this.group.position.x = target.x;
-          this.group.position.z = target.z;
-          remaining -= dist;
+        if (dist <= budget) {
+          pos.x = target.x;
+          pos.z = target.z;
+          budget -= dist;
           this.explore.pathIndex++;
           target = path[this.explore.pathIndex];
         } else {
-          this.group.position.x += dx / dist * remaining;
-          this.group.position.z += dz / dist * remaining;
-          remaining = 0;
+          pos.x += dx / dist * budget;
+          pos.z += dz / dist * budget;
+          budget = 0;
         }
       }
+      let turned = 0;
       if (yawTarget !== null) {
-        this._yawEuler = this._yawEuler || new T.Euler();
         this._yawEuler.setFromQuaternion(this.group.quaternion, 'YXZ');
         let delta = yawTarget - this._yawEuler.y;
         while (delta > Math.PI) delta -= Math.PI * 2;
         while (delta < -Math.PI) delta += Math.PI * 2;
-        const yaw = this._yawEuler.y + delta * Math.min(1, dt * 7.5);
+        const step = delta * Math.min(1, dt * 7.5);
+        turned = Math.abs(step);
+        const yaw = this._yawEuler.y + step;
         this.group.quaternion.setFromAxisAngle(new T.Vector3(0, 1, 0), yaw);
       }
       if (this.bridge?.heightAt) {
-        const groundY = this.bridge.heightAt(this.group.position.x, this.group.position.z) + .02;
-        this.group.position.y += (groundY - this.group.position.y) * Math.min(1, dt * 7);
+        const groundY = this.bridge.heightAt(pos.x, pos.z) + .02;
+        pos.y += (groundY - pos.y) * Math.min(1, dt * 7);
       }
+      const moved = Math.hypot(pos.x - startX, pos.z - startZ);
+      this._poseWalk(dt, moved, true, turned);
       if (this.explore.pathIndex >= path.length) {
         this._arriveWalk();
       }
@@ -1717,23 +1996,31 @@
     _travel(dt){
       const trip=this.transit,g=this.group;
       if(!this.walkClipActive)this._startWalkClip();
-      this.mixer.update(dt);this._swingArms();this._updateProps();
       const local=this.cabinModel.group.worldToLocal(g.position.clone());
       this.atDoor=Math.abs(local.x)<.88&&Math.abs(local.z-2.5)<1.22;
       this.inside=local.z<2.5;
       if(trip.phase==='walk'){
+        // Move first, then pose the walk from the distance actually covered, so
+        // the room transit uses the same grounded gait as the field tour.
+        const beforeX=g.position.x,beforeZ=g.position.z;
+        const yawBefore=g.quaternion.clone();
         const p=trip.path[0],d=p.clone().sub(g.position),len=d.length();
         if(len<.025){
           trip.path.shift();
           if(!trip.path.length){
             trip.phase='settle';trip.t=0;trip.origin.copy(g.position);trip.q.copy(g.quaternion);
           }
-          return;
+        }else{
+          g.position.addScaledVector(d,Math.min(1,dt*1.34/len));
+          g.quaternion.slerp(new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),Math.atan2(d.x,d.z)),1-Math.exp(-dt*9));
         }
-        g.position.addScaledVector(d,Math.min(1,dt*1.34/len));
-        g.quaternion.slerp(new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),Math.atan2(d.x,d.z)),1-Math.exp(-dt*9));
+        const moved=Math.hypot(g.position.x-beforeX,g.position.z-beforeZ);
+        const turned=2*Math.acos(Math.min(1,Math.abs(g.quaternion.dot(yawBefore))));
+        this._poseWalk(dt,moved,false,turned);
+        this._updateProps();
         return;
       }
+      this.mixer.update(dt);this._swingArms();this._updateProps();
       const rise=trip.phase==='rise';
       const k=T.MathUtils.smoothstep(trip.t+=dt,0,1.26);
       const p=rise?trip.path[0]:trip.end.position;
@@ -1751,7 +2038,14 @@
       if(pose==='bed')g.position.y+=Math.sin(k*Math.PI)*.23;
       g.quaternion.slerpQuaternions(trip.q,q,k);
       if(k<1)return;
-      if(rise){trip.phase='walk';return}
+      if(rise){
+        // Blend out of the rising/sitting pose into the walk instead of popping.
+        trip.phase='walk';
+        this.walkFrom=this._captureQuats();
+        this.walkStartedAt=this.time;
+        this.walkCycle=.25;this.walkLegs=null;this.walkPrevCycle=undefined;
+        return;
+      }
       this.transit=null;this.atDoor=false;this._stopWalkClip();
       if(trip.dest==='outside')this.enterOutside();
       else{this.enterRoom(trip.dest==='bed');this.departAt=this.time+32}
@@ -1764,6 +2058,9 @@
       this.poseBlend = null;
       this.walkFrom = null;
       this.walkClipActive = false;
+      this.walkLegs = null;
+      this.walkCycle = 0;
+      this.arriveTurn = null;
       this.mixer?.stopAllAction();
       for (const action of Object.values(this.actions)) action.stop();
       this.baseAction = null;
@@ -1791,6 +2088,9 @@
       this.poseBlend = null;
       this.walkFrom = null;
       this.walkClipActive = false;
+      this.walkLegs = null;
+      this.walkCycle = 0;
+      this.arriveTurn = null;
       this.mixer?.stopAllAction();
       for (const action of Object.values(this.actions)) action.stop();
       this.baseAction = null;
@@ -1815,6 +2115,7 @@
       this._restoreBase();
       this.walkClipActive = false;
       this.walkFrom = null;
+      this.arriveTurn = null;
       this.poseBlend = null;
       wave.reset();
       wave.setLoop(T.LoopOnce, 1);
@@ -1933,6 +2234,13 @@
         // A greeting leaves Lyra facing the viewer. Turn back before reaching.
         this.group.quaternion.slerp(this.stations.outside.quaternion,1-Math.exp(-dt*8));
         this._applyOutsidePose(this.outsideAction);
+      }
+      if (this.arriveTurn) {
+        // Finish the arrival turn at the field spot over a few frames.
+        const k = Math.min(1, (this.time - this.arriveTurn.start) / this.arriveTurn.duration);
+        const e = k * k * (3 - 2 * k);
+        this.group.quaternion.slerpQuaternions(this.arriveTurn.from, this.arriveTurn.to, e);
+        if (k >= 1) this.arriveTurn = null;
       }
       this._applyPoseBlend();
       this._updateProps();

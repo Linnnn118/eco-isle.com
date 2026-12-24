@@ -6,7 +6,7 @@
   <title>小岛栖遇记</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%236fbfc8'/%3E%3Cpath d='M13 35c8-14 25-18 38-8-4 12-24 18-38 8Z' fill='%233e7567'/%3E%3Cpath d='M28 40V26' stroke='%231e544d' stroke-width='4'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
-<link rel="stylesheet" href="field-journal.css"><link rel="stylesheet" href="archive-shelf.css"><link rel="stylesheet" href="island-ui.css"><link rel="stylesheet" href="wildlife-atlas.css"><link rel="stylesheet" href="wildlife-atlas-theme.css"><link rel="stylesheet" href="observation-island.css"><link rel="stylesheet" href="pause-save.css"><link rel="stylesheet" href="intro.css">
+<link rel="stylesheet" href="field-journal.css"><link rel="stylesheet" href="archive-shelf.css"><link rel="stylesheet" href="island-ui.css"><link rel="stylesheet" href="wildlife-atlas.css"><link rel="stylesheet" href="wildlife-atlas-theme.css"><link rel="stylesheet" href="observation-island.css"><link rel="stylesheet" href="pause-save.css"><link rel="stylesheet" href="intro.css?v=1224m">
 <link rel="preload" as="script" href="assets/hi3d-models.js" fetchpriority="low">
 <link rel="preload" as="image" href="data/opening-poster.jpg" fetchpriority="high">
 <script>
@@ -29,8 +29,9 @@
       <feComposite in="grain" in2="double" operator="atop"/>
     </filter>
   </svg>
-  <section id="opening" aria-label="潮汐手记 · 地球">
+  <section id="opening" aria-label="小岛栖遇记 · 地球">
     <div id="opening-stage"><img id="opening-poster" src="data/opening-poster.jpg" alt="" fetchpriority="high"></div>
+    <h1 id="isle-title">小岛栖遇记<span>Eco Isle</span></h1>
     <div id="opening-prompt"></div>
   </section>
   <nav id="title-menu" aria-label="游戏菜单">
@@ -124,7 +125,7 @@
         <button id="pause-save" type="button">立即存档 <kbd>Ctrl</kbd>+<kbd>S</kbd></button>
       </div>
       <label class="switch-row pause-music-row">
-        <span><b>背景音乐</b><small>《海风慢慢 · 笛声修订》</small></span>
+        <span><b>背景音乐</b></span>
         <input id="music-toggle" type="checkbox" checked>
         <i class="switch-ui" aria-hidden="true"></i>
       </label>
@@ -136,7 +137,7 @@
       <header><img src="assets/lyra.png" alt=""><div><small>岛上闲谈</small><h2 id="chat-name">Lyra</h2></div></header>
       <div id="chat-log" role="log" aria-live="polite"></div>
       <div id="chat-topics"><button>在忙什么？</button><button>接下来做什么？</button><button>聊聊动物</button><button>小屋里有什么？</button></div>
-      <form id="chat-send"><input id="chat-input" maxlength="100" placeholder="问问岛上的事，或输入动物名" aria-label="和 Lyra 说话" required><button>发送</button></form>
+      <form id="chat-send"><input id="chat-input" maxlength="100" placeholder="例如：小屋后种了林子，狗獾怎么还没来？" aria-label="和 Lyra 说话" required><button>发送</button></form>
     </dialog>
     <dialog id="welcome"><form method="dialog"><button class="dialog-close" aria-label="关闭">×</button></form>
     <img src="assets/lyra.png" alt="Lyra"><small>LYRA　·　上岛第一天</small>
@@ -201,7 +202,7 @@
       </div>
     </dialog>
 
-    <div id="hint-pill"  class="hint-pill">选材料后点击地面 · 按住拖动可连片 · 右键拖动环顾 · 滚轮缩放</div>
+    <div id="hint-pill"  class="hint-pill">双击地面引路 · WASD 行走 · 按住 Shift 加速</div>
 
     <button id="journal-btn" class="journal-btn" type="button" aria-haspopup="dialog" aria-controls="field-journal" aria-label="翻开岛屿拾迹手记" title="岛屿拾迹">
       <span class="journal-cover" aria-hidden="true"><img src="assets/journal-cover.png" alt=""></span>
@@ -404,20 +405,14 @@
       </div>
       <section class="cabin-panel" data-cabin-panel="guide">
         <div class="setting-row">
-          <div><h3>讲解模式</h3><p>决定 Lyra 平常说多少。来访和离开消息保存在信封里。</p></div>
+          <div><h3>讲解模式</h3><p>详细会报数量，每建三笔提醒一次。简短只说材料类别。无提示时 Lyra 不主动说话，来信和荧光照常。</p></div>
           <div class="seg mode-seg" role="group" aria-label="讲解模式">
             <button type="button" data-mode="detailed">详细</button>
             <button type="button" data-mode="short">简短</button>
-            <button type="button" data-mode="quiet">安静</button>
+            <button type="button" data-mode="quiet">无提示</button>
           </div>
         </div>
-        <div class="setting-row">
-          <div><h3>提示强度</h3><p>只影响她把话说得轻，还是说得细。</p></div>
-          <div class="seg hint-seg" role="group" aria-label="提示强度">
-            <button type="button" data-hint="direction">方向</button>
-            <button type="button" data-hint="vague">多说一点</button>
-          </div>
-        </div>
+
         <label class="switch-row">
           <span><b>收录成功提醒</b><small>点中访客后，左下角会提示“已收入手记”，点“看看”翻阅。</small></span>
           <input id="announce-guests" type="checkbox" checked>
@@ -452,7 +447,7 @@
 
   <script src="vendor/three.min.js"></script>
   <script src="vendor/GLTFLoader.js"></script>
-  <script src="vendor/lyra-actor.js"></script>
+  <script src="vendor/lyra-actor.js?v=1224i"></script>
   <script>
     window.T = window.THREE;
     window.ball = new T.IcosahedronGeometry(1, 1);
@@ -461,21 +456,21 @@
   <script src="vendor/wildlife-behavior.js"></script>
   <script src="vendor/wetland-bird.js"></script>
   <script src="vendor/blender-island-meshes.js"></script>
-  <script src="vendor/motion.js"></script>
-  <script src="vendor/animals.js"></script>
+  <script src="vendor/motion.js?v=1224m"></script>
+  <script src="vendor/animals.js?v=1224h"></script>
   <script src="vendor/wildlife-placements.js"></script>
   <script src="vendor/caretaker-model.js"></script>
   <script src="vendor/grove.js"></script>
   <script src="data.js"></script>
   <script src="vendor/wildlife-extra-behaviors.js"></script>
   <script src="plant-traits.js"></script>
-  <script src="vendor/plant-art.js"></script>
+  <script src="vendor/plant-art.js?v=1224i"></script>
   <script src="engine.js"></script>
-  <script src="vendor/forecast.js"></script><script src="world.js"></script>
+  <script src="vendor/forecast.js"></script><script src="world.js?v=1224m"></script>
   <script src="vendor/journal-animals.js"></script><script src="vendor/archive-shelf.js"></script><script src="profiles.js"></script>
   <script src="data/species.js"></script>
   <script src="vendor/data-loader.js"></script>
-  <script src="vendor/lyra-replies.js"></script>
+  <script src="vendor/lyra-replies.js?v=1224k"></script>
   <script src="vendor/lyra-voice.js"></script>
   <script src="wildlife-atlas.js"></script>
   <script src="observation-island.js"></script>
@@ -534,14 +529,14 @@
     </section>
   </dialog>
   <link rel="stylesheet" href="wardrobe.css">
-  <script src="island-rig.js"></script><script src="wardrobe.js"></script>
+  <script src="island-rig.js?v=1224m"></script><script src="wardrobe.js?v=1224g"></script>
   <script src="sounds.js"></script>
   <script src="music.js"></script>
   <link rel="stylesheet" href="extras.css">
   <dialog id="lyra-help"><form method="dialog"><button id="help-x" aria-label="关闭">×</button></form>
     <h2>Lyra 的上岛指南</h2><p id="gift-news"></p>
-    <div class="help-line">底部提示 <div id="advice"><button value="detailed">详细</button><button value="short">简短</button><button value="quiet">不提示</button></div></div>
-    <div class="hint-options"><div class="help-line">提示强度 <div id="help-hint"><button value="direction">方向</button><button value="vague">多说一点</button></div></div><label><input id="help-news" type="checkbox"> 收录成功提醒</label></div><div id="help-pages"><ol id="directions"></ol></div><button id="ask-now" type="button">查看当前建议</button><button id="lyra-history-open" type="button">查看我和Lyra聊天记录</button><p id="suggestion"></p>
+    <div class="help-line">提示模式 <div id="advice"><button value="detailed">详细</button><button value="short">简短</button><button value="quiet">无提示</button></div></div>
+    <div class="hint-options"><label><input id="help-news" type="checkbox"> 收录成功提醒</label></div><div id="help-pages"><ol id="directions"></ol></div><button id="ask-now" type="button">查看当前建议</button><button id="lyra-history-open" type="button">查看我和Lyra聊天记录</button><p id="suggestion"></p>
   </dialog>
   <dialog id="lyra-history" aria-labelledby="lyra-history-title">
     <form method="dialog"><button class="dialog-close" type="submit" aria-label="关闭聊天记录">×</button></form>
@@ -550,6 +545,6 @@
     <p id="lyra-history-empty">还没有聊天记录，你可以跟Lyra聊天哦。走进小屋当面找她，聊过的话会记在这里。</p>
   </dialog>
   <div id="photo-bar" hidden><span>点地面取景 · 拖动旋转 · 滚轮变焦</span><button id="selfie">对准我</button><select id="stance"><option value="idle">自然站立</option><option value="wave">挥手</option><option value="bend">俯身</option><option value="dig">挥锹定格</option></select><button id="turn">转身</button><button id="snap">拍照</button><button id="done">退出</button></div>
-  <script src="app.js"></script>
+  <script src="app.js?v=1224m"></script>
 </body>
 </html>

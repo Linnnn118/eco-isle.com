@@ -96,6 +96,22 @@ window.IslandRig=(()=>{
       if(girl&&part==4&&z>2.){
         float bib=max(1.-smoothstep(8.9-aa,8.9+aa,y),1.-smoothstep(.72,.99,abs(a-5.1-.12*(y-9.))));
         col=mix(col,cloth,bib);
+        if(!knit&&!vest){
+          // Rounded patch pocket, stitched edge and leaf embroidery.
+          vec2 pocketQ=abs(vec2(x,y-4.95))-vec2(2.66,1.64);
+          float pocketDist=length(max(pocketQ,vec2(0.)))+min(max(pocketQ.x,pocketQ.y),0.)-.56;
+          float pocketAA=clamp(aa,.08,.32);
+          col*=1.-.22*exp(-abs(pocketDist-.12)*3.);
+          col=mix(col,cloth*1.14,1.-smoothstep(-pocketAA,pocketAA,pocketDist));
+          float stitches=(1.-smoothstep(.04,.12+pocketAA,abs(pocketDist+.32)))*smoothstep(-.3,.1,sin((x+y)*9.));
+          col=mix(col,cream,stitches*.55);
+          vec2 badge=vec2(x-1.55,y-5.48);
+          col=mix(col,cream,1.-smoothstep(.86,.86+pocketAA,length(badge)));
+          vec2 sprout=vec2(abs(badge.x)-.27,badge.y);
+          if(length(vec2((sprout.x-.54*sprout.y)*2.4,sprout.y))<.48)col=vec3(.22,.31,.11);
+          float stud=length(vec2(a-5.,y-8.58));
+          col=mix(col,vec3(.82,.49,.14)*(1.+.22*(y-8.58)),1.-smoothstep(.43,.43+pocketAA,stud));
+        }
       }
       if(!girl&&abs(x)<.29&&z>6.&&y<13.)col=leather;
       if((part==2||part==3)&&y<(girl?-5.9:-10.1))col=skin;
@@ -112,9 +128,15 @@ window.IslandRig=(()=>{
       }
       if(!girl&&y>11.&&z>0.)col=mix(col,skin,smoothstep(11.9,12.7,y-a*1.58)*(1.-smoothstep(4.6,5.6,z)));
     }else{
+      float sweep=atan(x,-z+.001)+.044*sin(y*.42+x*.08)+.012*sin(y*.86);
+      float strand=sweep*126.+1.3*sin(sweep*23.+y*.16);
+      float glint=(1.-smoothstep(.65,3.,fwidth(strand)))*sin(strand);
+      hair*=1.+.145*cos(sweep*28.)+.22*glint;
+      hair+=vec3(.037,.019,.009)*exp(-.23*(y-26.+sin(sweep*4.))*(y-26.+sin(sweep*4.)))*(.7+.3*glint);
       col=hair;
+      float fringe=.19*sin(x*4.7)+.13*sin(x*7.8);
       float brow=(girl?34.15:31.4)+.08*x-.041*x*x;
-      brow-=girl?1.4*exp(-pow(abs(a-7.)*.48,2.)):.63*cos(x*1.22)+.16*sin(2.5*x);
+      brow+=fringe; brow-=girl?1.4*exp(-pow(abs(a-7.)*.48,2.)):.63*cos(x*1.22)+.16*sin(2.5*x);
       if(z>1.&&y>18.)col=mix(hair,skin,(1.-smoothstep(brow-aa,brow+aa,y))*(1.-smoothstep(8.52,9.18,a)));
       if(a<5.6&&y<21.&&z> -3.)col=skin;
       if(z>4.&&y<brow){
@@ -148,8 +170,8 @@ window.IslandRig=(()=>{
       if(crown>(girl?32.05:32.93) || (girl?length(vec2(x,z+1.))>15.6&&crown>29.8:z>9.9&&y-.094*x>34.45))discard;
       if(girl&&y>14.&&y<15.7&&a>9.)col=vec3(.88,.61,.23);
     }
-    if(knit && part!=5 && y>10.2 && z< -2. && !(girl&&(part==2||part==3)))discard;
-    if(knit && (part==4||part==6||part==7) && y> -9.3 && y<23. && (z> -8.||y>10.5||part==6)) discard;
+    if(knit && part!=5 && part!=7 && y>10.2 && z< -2. && !(girl&&(part==2||part==3)))discard;
+    if(knit && (part==4||part==6) && y> -9.3 && y<23. && (z> -8.||y>10.5||part==6)) discard;
     if(part>=2&&part!=5&&z> -7.5&&y<15.){
       if(knit){
         col=cloth;
@@ -172,7 +194,7 @@ window.IslandRig=(()=>{
     float clothFade=1.-smoothstep(.35,1.15,fwidth(p.x)+fwidth(p.y)+fwidth(p.z));
     float weave=sin((p.x+p.z)*13.+p.y*3.1)*sin(p.y*11.-p.z*3.7);
     float fibre=sin(p.x*23.+p.z*17.)*sin(p.y*21.-p.z*9.);
-    if(part!=5)col*=1.+clothFade*(.018*weave+.012*fibre);
+    if(part!=5)col*=1.+clothFade*(.062*weave+.032*fibre);
     diffuseColor.rgb=col*(1.+.029*grain)+vec3(.005,.003,.002);
   `;
   // Local +Y runs from wrist to fingertips, +Z is the palm normal.
@@ -323,7 +345,7 @@ window.IslandRig=(()=>{
       const mat=o.material=new T.MeshStandardMaterial({roughness:.84});
       mat.onBeforeCompile=s=>{
         Object.assign(s.uniforms,uniforms,{part:{value:part}});
-        s.vertexShader='uniform float wind;varying vec3 bindP;uniform float wink,smile;uniform bool skirt,knit,vest,girl;uniform int part;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nbindP=position; if(part==5){float lock=(1.-smoothstep(3.,9.,position.z))*smoothstep(6.,12.,abs(position.x-.6))*(1.-smoothstep(26.,35.,position.y));transformed.x+=wind*lock*.48;}').replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+        s.vertexShader='uniform float wind;varying vec3 bindP;uniform float wink,smile;uniform bool skirt,knit,vest,girl;uniform int part;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nbindP=position; if(girl){float upperBody=smoothstep(-4.,4.,position.y)*(1.-smoothstep(15.,21.,position.y)); if(part==4||part==6){transformed.x=.6+(position.x-.6)*(1.-.068*upperBody);transformed.z*=1.-.075*upperBody;}if(part==2||part==3){float axisX=sign(position.x-.6)*11.+.6;transformed.x=mix(transformed.x,axisX,.11);transformed.z*=.9;}if(part==7)transformed.z-=(knit?2.35:1.15);} if(part==5){float lock=(1.-smoothstep(3.,9.,position.z))*smoothstep(6.,12.,abs(position.x-.6))*(1.-smoothstep(26.,35.,position.y));transformed.x+=wind*lock*.29;}').replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
         if(part==5 && position.z>5.){
           vec2 e=vec2(abs(position.x-(girl?.78:.94))-(girl?4.65:4.53),position.y-(girl?30.05:27.66));
           objectNormal=mix(objectNormal,normalize(vec3((position.x-.6)*.09,0.,1.)),wink*(1.-smoothstep(2.4,3.3,length(e))));
@@ -362,7 +384,7 @@ window.IslandRig=(()=>{
     attach('daisyHat','Head',girl?3.90:3.85,.12,1.0);
     attach('twig','Head',3.84,-.04,.82);
     attach('twigHat','Head',4.05,0,.82);
-    attach('berry','Chest',2.40,.023,.82);attach('fern','Chest',2.04,.068,.84);
+    attach('berry','Chest',girl?2.49:2.39,.071,.82);attach('fern','Chest',2.04,.068,.84);
     attach('sail','Chest',2.26,girl?.38:.34,.83);attach('scope','Chest',girl?2.19:2.125,girl?.287:.352,girl?.78:.88);
     const optics=extras.scope,opticsRest=optics.quaternion.clone();
     const opticsHome=optics.position.clone();
@@ -391,25 +413,44 @@ window.IslandRig=(()=>{
       mat.onBeforeCompile=shader=>{
         shader.vertexShader='varying vec3 textile;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ntextile=position;');
         shader.fragmentShader='varying vec3 textile;\n'+shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+          float panel=atan(textile.x,textile.z+.0001)*3.;
+          float seam=1.-smoothstep(.012,.055,abs(sin(panel)));
+          diffuseColor.rgb*=1.-.19*seam*smoothstep(.15,.38,length(textile.xz));
           vec2 threads=vec2(textile.x+textile.z*.65,textile.y+textile.z*.38)*460.;
           vec2 fade=1.-smoothstep(vec2(1.4),vec2(4.),fwidth(threads));
-          diffuseColor.rgb*=.985+.045*dot(sin(threads),fade)+.026*sin(threads.x*.24+threads.y*.31);`);
+          diffuseColor.rgb*= .975+.082*dot(sin(threads),fade)+.026*sin(threads.x*.24+threads.y*.31);`);
       };
     }
     weave(fabric);
-    const hatTilt=(x,y,z)=>[x,y+(girl?.145:.094)*x+(girl?.39:.144)*z,z];
+    extras.berry?.traverse(o=>{if(o.isMesh && o.material.isMeshStandardMaterial){o.material=o.material.clone();weave(o.material);o.material.roughness=.96;}});
+    const hatTilt=(x,y,z)=>[x,y+(girl?.061:.094)*x+(girl?.215:.144)*z,z];
     if(girl){
-      sew(hats,[[3.16,.708,.674],[3.139,.73,.697],[3.169,.732,.699],[3.295,.628,.584],[3.355,.583,.534],[3.405,.56,.52],[3.49,.532,.487],[3.62,.486,.438],[3.77,.387,.361],[3.86,.255,.248],[3.885,.001,.001]],fabric,hatTilt);
+      sew(hats,[[3.16,.738,.704],[3.146,.76,.727],[3.166,.762,.729],[3.295,.628,.584],[3.355,.583,.534],[3.405,.56,.52],[3.49,.532,.487],[3.59,.502,.462],[3.715,.421,.392],[3.798,.304,.283],[3.833,.168,.149],[3.843,.001,.001]],fabric,hatTilt);
     }else{
       sew(hats,[[3.203,.579,.55,-.04],[3.227,.6,.575,-.04],[3.285,.599,.574,-.04],[3.426,.58,.55,-.04],[3.55,.541,.513,-.04],[3.676,.471,.441,-.04],[3.787,.358,.339,-.04],[3.868,.214,.206,-.04],[3.91,.001,.001,-.04]],fabric,hatTilt);
-      const peak=new T.Mesh(new T.SphereGeometry(1,64,20),fabric);peak.scale.set(.528,.028,.362);peak.position.set(.043,3.321,.465);peak.rotation.z=.097;hats.add(peak);
+      const peak=new T.Mesh(new T.SphereGeometry(1,64,20),fabric);peak.scale.set(.528,.019,.377);peak.position.set(.043,3.321,.465);peak.rotation.x=.075;peak.rotation.z=.097;hats.add(peak);
     }
+    // Rolled brim and a narrow interior binding follow the head tilt.
+    const lining=new T.MeshStandardMaterial({color:0x80512d,side:T.DoubleSide,roughness:1});
+    sew(hats,girl?[[3.147,.754,.719],[3.163,.695,.663],[3.269,.626,.581],[3.265,.535,.50]]:
+      [[3.202,.577,.548,-.04],[3.206,.529,.501,-.04],[3.26,.516,.492,-.04]],lining,hatTilt);
+    const piping=new T.MeshStandardMaterial({color:0xffe0aa,roughness:.76,side:T.DoubleSide});
+    sew(hats,girl?[[3.145,.761,.728],[3.155,.766,.733],[3.167,.763,.73]]:
+      [[3.205,.581,.552,-.04],[3.221,.601,.576,-.04],[3.229,.602,.577,-.04]],piping,hatTilt);
     const band=sew(hats,girl?[[3.36,.587,.539],[3.419,.565,.524]]:[[3.233,.604,.578,-.04],[3.267,.602,.577,-.04]],0x986638,hatTilt);
+    weave(band.material);
+    // Two rows of topstitching along the woven ribbon.
+    band.material.onBeforeCompile=shader=>{
+      shader.vertexShader='varying vec2 seamUV;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nseamUV=uv;');
+      shader.fragmentShader='varying vec2 seamUV;\n'+shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+        float edgeThread=1.-smoothstep(.035,.102,abs(abs(seamUV.y-.5)-.35));
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.92,.68,.34),.66*edgeThread*smoothstep(-.38,.04,sin(seamUV.x*502.655)));`);
+    };
     const pin=new T.Mesh(new T.SphereGeometry(.041,20,12),new T.MeshStandardMaterial({color:0xd2a14b}));
     pin.position.set(-.185,girl?3.545:3.505,girl?.497:.462);hats.add(pin);
     for(const side of [-1,1]){
-      const leaf=new T.Mesh(new T.SphereGeometry(1,16,10),new T.MeshStandardMaterial({color:0xffe6ab}));
-      leaf.scale.set(.024,.064,.015);leaf.position.copy(pin.position);leaf.position.x+=side*.039;leaf.position.y+=.054;leaf.rotation.z=-side*.72;hats.add(leaf);
+      const leaf=new T.Mesh(new T.SphereGeometry(1,16,10),new T.MeshStandardMaterial({color:0x95a361}));
+      leaf.scale.set(.029,.075,.012);leaf.position.copy(pin.position);leaf.position.x+=side*.039;leaf.position.y+=.054;leaf.rotation.z=-side*.72;hats.add(leaf);
     }
     hats.scale.set(headX,.85*HEAD_SCALE_Y,1);
     hats.position.y=.48*HEAD_SCALE_Y+headPivotY*(1-HEAD_SCALE_Y);
@@ -426,7 +467,7 @@ window.IslandRig=(()=>{
         float fine=sin(strandUv.x*6.28318*141.+strandUv.y*29.+flow);
         float separation=smoothstep(-.18,.86,coarse)*.052+smoothstep(.18,.94,fine)*.028;
         float g=fract(sin(dot(floor(strandPos*157.),vec3(12.99,78.23,32.31)))*43758.54)-.5;
-        diffuseColor.rgb=diffuseColor.rgb*(.94+separation*1.7+.018*g)+vec3(.006,.0035,.002);`);
+        diffuseColor.rgb=diffuseColor.rgb*(.94+separation*3.6+.018*g)+vec3(.006,.0035,.002);`);
     };
     // A tapered lock reads as a bundle of strands instead of a round clump.
     const lockGeometry=new T.SphereGeometry(1,18,14);
@@ -467,6 +508,40 @@ window.IslandRig=(()=>{
     hairTop.scale.set(headX,HEAD_SCALE_Y,1);
     hairTop.position.y=headPivotY*(1-HEAD_SCALE_Y);
     hairTop.visible=false;bones.Head.o.attach(hairTop);
+    // Fit the pin to the actual crown in the bind pose. Probe the petal
+    // rims as well as the centre so the uphill edge clears tilted hats.
+    function fitDaisy(flower,surface,x,y){
+      root.updateMatrixWorld(true);
+      const ray=new T.Raycaster(),front=new T.Vector3(0,0,1);
+      const sample=(u,v)=>{
+        ray.set(new T.Vector3(u,v,1.4),new T.Vector3(0,0,-1));
+        return ray.intersectObject(surface,true)[0]?.point.z;
+      };
+      const z=sample(x,y);
+      if(!Number.isFinite(z))return;
+      const slope=(dx,dy)=>((sample(x-dx,y-dy)??z)-(sample(x+dx,y+dy)??z))/.04;
+      const normal=new T.Vector3(slope(.02,0),slope(0,.02),1).normalize();
+      root.attach(flower);
+      flower.quaternion.setFromUnitVectors(front,normal);
+      flower.position.set(x,y,z);
+      flower.scale.setScalar(.88);
+      flower.updateMatrixWorld(true);
+      let lift=0;
+      for(const petal of flower.children){
+        const vertices=petal.geometry.attributes.position;
+        const p=new T.Vector3();
+        for(let i=0;i<vertices.count;i+=Math.max(1,Math.floor(vertices.count/32))){
+          p.fromBufferAttribute(vertices,i).applyMatrix4(petal.matrixWorld);
+          const surfaceZ=sample(p.x,p.y);
+          if(Number.isFinite(surfaceZ))lift=Math.max(lift,surfaceZ-p.z);
+        }
+      }
+      flower.position.z+=lift+.009;
+      bones.Head.o.attach(flower);
+    }
+    fitDaisy(extras.daisy,hairTop,girl?.253:.23,girl?3.55:3.56);
+    fitDaisy(extras.daisyHat,hats,girl?.32:.237,girl?3.765:3.79);
+
     const kilt=extras.pleat;root.add(kilt);
     const folds=(x,y,z,a)=>{const r=1+(.046*Math.cos(18*a)+.012*Math.sin(36*a))*(1.94-y);return [x*r,y,z*r]};
     sew(kilt,[[.783,.68,.667],[.82,.684,.67],[1.15,.593,.57],[1.55,.49,.465],[1.829,.41,.418],[1.91,.398,.396]],0x355e56,folds,180);
@@ -514,8 +589,8 @@ window.IslandRig=(()=>{
         if(star||border||d.y==7.||r==9.)base=vec3(.97,.794,.519);
         diffuseColor.rgb=base*(.93+.07*cos(knitUV.x*1005.3));`);
     };
-    sew(jumper,[...(girl?[[1.816,.373,.359],[1.887,.382,.369]]:[[1.552,.418,.394],[1.61,.46,.46],[1.76,.434,.398]]),[1.94,girl?.377:.428,girl?.351:.393],[2.13,girl?.39:.421,girl?.357:.394],[2.32,.421,.36],[girl?2.51:2.435,.39,.309],[girl?2.67:2.55,.246,.228]],yarn);
-    for(const [h,r] of [[girl?1.893:1.58,girl?.385:.426],[girl?2.631:2.52,.265]])sew(jumper,[[h-.067,r,r],[h+.05,r,r]],0x7c2527,(x,y,z,a)=>[x*(1+.012*Math.cos(84*a)),y,z*(1+.012*Math.cos(84*a))],180);
+    sew(jumper,[...(girl?[[1.816,.337,.322],[1.887,.332,.313]]:[[1.552,.418,.394],[1.61,.46,.46],[1.76,.434,.398]]),[1.94,girl?.329:.428,girl?.302:.393],[2.13,girl?.351:.421,girl?.324:.394],[2.32,girl?.378:.421,girl?.333:.36],[girl?2.51:2.435,girl?.362:.39,.309],[girl?2.67:2.55,.246,.228]],yarn);
+    for(const [h,r] of [[girl?1.893:1.58,girl?.341:.426],[girl?2.631:2.52,.265]])sew(jumper,[[h-.067,r,r],[h+.05,r,r]],0x7c2527,(x,y,z,a)=>[x*(1+.012*Math.cos(84*a)),y,z*(1+.012*Math.cos(84*a))],180);
     const neck=new T.Mesh(new T.CylinderGeometry(.144,.16,.36,36),new T.MeshStandardMaterial({color:0xf1bc91}));
     neck.position.set(0,girl?2.677:2.59,0);jumper.add(neck);
     bones.Chest.o.attach(jumper);
@@ -525,6 +600,7 @@ window.IslandRig=(()=>{
     const bagMaterial=new T.MeshStandardMaterial({color:0xad7550,roughness:.7});
     const bagEdgeMaterial=new T.MeshStandardMaterial({color:0x7a4a2d,roughness:.78});
     const buckleMaterial=new T.MeshStandardMaterial({color:0xc59b58,roughness:.4,metalness:.4});
+    weave(bagMaterial);weave(bagEdgeMaterial);
     const harness=new T.Group();harness.name='Backpack harness';
     const H=(x,y,z)=>new T.Vector3((x-.6)*scale,y*scale+1.955,z*scale);
     const profile=girl?[
@@ -546,12 +622,27 @@ window.IslandRig=(()=>{
       adjuster.position.copy(at).addScaledVector(dir,-.012);adjuster.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),dir);
       const buckle=new T.Mesh(new T.BoxGeometry(.043,.026,.017),buckleMaterial);
       buckle.position.copy(adjuster.position);buckle.quaternion.copy(adjuster.quaternion);
+      const stud=new T.Mesh(new T.SphereGeometry(.008,10,6),buckleMaterial);
+      stud.position.copy(at);stud.position.z+=.016;harness.add(stud);
       adjuster.castShadow=buckle.castShadow=true;harness.add(adjuster,buckle);
     }
     const handle=new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3([
       H(-.6,12.7,-10.7),H(.8,15.0,-11.5),H(2.2,12.7,-10.7)
     ]),22,.013,7,false),bagEdgeMaterial);
     handle.castShadow=true;harness.add(handle);
+    const harnessDepth=harness.children.map(mesh=>{
+      const home=mesh.position.clone(),pos=mesh.geometry.attributes.position;
+      const offset=z=>T.MathUtils.smoothstep(z,0,.24)*(girl?.089:.069)-T.MathUtils.smoothstep(-z,0,.28)*(girl?.052:.036);
+      if(!mesh.geometry.isBufferGeometry||mesh.geometry.type!=='TubeGeometry')
+        return knit=>mesh.position.z=home.z+(knit?offset(home.z):0);
+      const rest=pos.array.slice();
+      return knit=>{
+        for(let i=0;i<pos.count;i++){
+          const z=rest[i*3+2];pos.setZ(i,z+(knit?offset(z):0));
+        }
+        pos.needsUpdate=true;mesh.geometry.computeBoundingSphere();
+      };
+    });
     root.add(harness);bones.Pack.o.attach(harness);
     // Bridge the sleeve cut at the wrist with a rounded cuff.
     const cuffs=[];
@@ -642,8 +733,8 @@ window.IslandRig=(()=>{
       const breeze=Math.sin(t*1.74)+.35*Math.sin(t*2.37+1.3);
       uniforms.wind.value=breeze;
       if(optics.visible){
-        optics.position.copy(opticsHome).addScaledVector(outward,(uniforms.knit.value?(girl?.081:.065):0)+.088*work+.021*Math.abs(stride));
-        optics.quaternion.copy(opticsRest);optics.rotateZ(.056*stride);
+        optics.position.copy(opticsHome).addScaledVector(outward,(uniforms.knit.value?(girl?.147:.089):0)+.088*work+.021*Math.abs(stride));
+        optics.quaternion.copy(opticsRest);optics.rotateZ(.034*stride);
       }
       uniforms.wink.value=1-smooth(Math.abs((t+.21)%3.65-.19),.014,.108);
       if(kilt.visible){
@@ -667,7 +758,7 @@ window.IslandRig=(()=>{
       turn('Chest',.18*stroke+.22*plantWork,.17*work-.22*scoop+.073*stride,.026*Math.sin(t*1.8)-.095*stroke);
       turn('Neck',-.02*motion+.05*work,.046*Math.sin(t*1.3));
       turn('Head',.047*breath+.12*work+.18*plantWork,.12*Math.sin(t*1.22)+.22*work,.071*Math.sin(t*1.6));
-      turn('Pack',.043*Math.abs(stride)+.012*breath,0,.023*stride);
+      turn('Pack',.017*Math.abs(stride)+.007*breath,0,.011*stride);
       for(const s of [-1,1]){
         const k=s>0?'L':'R',walk=s*stride,bend=Math.max(0,-s*Math.cos(phase))*motion;
         turn('Thigh'+k,-.47*walk-.34*bend-.405*stroke-.34*crouch);
@@ -677,8 +768,8 @@ window.IslandRig=(()=>{
         turn('Shoulder'+k,0,0,s*(.008+.045*work));
         const greeting=joy>0?joy:s<0?wave:0;
         const cap=caps[s>0?1:0];
-        cap.scale.copy(cap.userData.rest).multiplyScalar(.78+.22*Math.max(greeting,grip,.55*motion));
-        turn('Arm'+k,.36*walk-(s>0?lift+(kilt.visible?.23*stroke:.10*stroke):.49*work+.17*scoop+.24*pat)-.94*greeting,0,s*(.018+joy*.75+(kilt.visible?.065+.22*grip:0)+.009*breath+(s>0?(planting?.11:.26)*grip-.09*stroke:.46*greeting+.22*stroke)));
+        cap.scale.copy(cap.userData.rest).multiplyScalar((girl?.69:.78)+.22*Math.max(greeting,grip,.55*motion));
+        turn('Arm'+k,.36*walk-(s>0?lift+(kilt.visible?.23*stroke:.10*stroke):.49*work+.17*scoop+.24*pat)-.94*greeting,0,s*((girl?-.023:.018)+joy*.75+(kilt.visible?(girl?-.056:.065)+.22*grip:0)+.009*breath+(s>0?(planting?.11:.26)*grip-.09*stroke:.46*greeting+.22*stroke)));
         turn('Fore'+k,-.13-.146*Math.abs(walk)-(s>0?.34*grip*(1-stroke)+.27*scoop:1.48*greeting+.32*pat),0,-.08*greeting);
         turn('Hand'+k,.07*walk,0,0);
         const idle=orientation(-Math.PI-.29*walk,s*1.43,-s*.055);
@@ -710,6 +801,7 @@ window.IslandRig=(()=>{
     function dress(look,pigment){
       hats.visible=look.hat!=='barehead';hairTop.visible=!hats.visible;
       uniforms.knit.value=look.coat==='noel';
+      harnessDepth.forEach(fit=>fit(uniforms.knit.value));
       uniforms.skirt.value=girl&&(look.coat==='pleat'||uniforms.knit.value);
       for(const calf of calves)calf.visible=uniforms.skirt.value;
       for(const shoe of shoes)shoe.visible=uniforms.knit.value;

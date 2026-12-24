@@ -14,8 +14,7 @@
   const PLANTS_SORTED = PLANTS.slice().sort((a, b) => a.code.localeCompare(b.code));
 
   const GRADE_LABEL = { A: '最难', B: '较难', C: '较易', D: '最易' };
-  // Building hints stay deliberately general: an animal "likes" a kind of place,
-  // never an exact tree species or a count. Lyra and the field manual share this list.
+  // The field manual describes habitats independently of Lyra's build guidance.
   const SOFT_HABITAT_LABELS = Object.fromEntries(Object.entries(DATA.types).map(([id,t])=>[id,t.name]));
   const SOFT_HABITAT_ORDER=Object.values(SOFT_HABITAT_LABELS);
   function conditionTypes(cond, out = new Set()) {
@@ -127,6 +126,12 @@
     const stored = state.behaviors?.[id];
     return new Set(Array.isArray(stored) ? stored : []);
   }
+  function weatherGift(id,info,seen=observedBehaviors(id)){
+    if(!seen.size||!info?.visible||!info.type||seen.has(info.type))return null;
+    const sky=String(info.preset||'')+state.season;
+    const [key,name]=/rain|雨/i.test(sky)?['mistHat','雾蓝雨帽']:/snow|雪/i.test(sky)?['snowHat','霜白冬帽']:['honeyHat','蜜糖金帽子'];
+    return state.weatherGifts[key]||state.wardrobe.owned.includes(key)?null:{key,name};
+  }
   function recordBehavior(id, { quiet = false, info = world?.currentBehavior?.(id) } = {}) {
     if (info?.type) world?.clearBehaviorTarget?.(id);
     if (!info?.type || !info.visible) return null;
@@ -134,6 +139,13 @@
     if (observed.has(info.type)) return null;
     state.behaviors ||= {};
     state.behaviors[id] = [...observed, info.type];
+    world?.behaviorGlow?.(id,false);
+    const keepsake=weatherGift(id,info,observed);
+    if(keepsake){
+      state.weatherGifts[keepsake.key]=id;
+      giftSummary();
+      showToast(SPECIES_BY_ID.get(id).name+'送来了「'+keepsake.name+'」'+'，去装扮页领取吧。',4400);
+    }
     updateEcoScore();
     const sp = SPECIES_BY_ID.get(id);
     if (sp) pushLog('behavior', `观察到 ${sp.name} 的新行为：${info.type}`);
@@ -272,9 +284,21 @@
     return gifts.find(g=>g.id===id)?.text;
   }
   function syncHelp(){
-    for(const [id,key] of [['advice','mode'],['help-hint','hint']]){
-      for(const b of $(id).children)b.setAttribute('aria-pressed',b.value===state.settings[key]);
-    }
+    for(const b of $('advice').children)b.setAttribute('aria-pressed',b.value===state.settings.mode);
+    $('ask-now').hidden=false;
+    $('help-news').checked=state.settings.announceGuests;
+  }
+  function switchHints(mode){
+    state.settings.mode=mode;
+    glowScan=-Infinity;
+    world?.setHintLights?.(true);
+    buildSteps=0;closeLyraDialogue();
+    $('suggestion').textContent='';
+    $('news-card').hidden=true;
+    $('visit-mail').hidden=true;
+    $('visit-button').setAttribute('aria-expanded','false');
+    delete $('visit-mail').dataset.status;
+    syncHelp();updateCabin();updateVisitBadge();clockLabel();refreshTasks();saveSettings();
   }
   function openHelp(news){
     closeLyraDialogue();
@@ -311,17 +335,19 @@
     }
 
     for(const [key,action] of [
-      ['按住左键拖动','放下材料后旋转视角。手持材料时请按住右键拖动。'],
-      ['滚轮向上 / 向下','拉近 / 拉远镜头。'],
-      ['俯视 · 左键单击','点右上角材料筐 → 分类 → 材料 → 笔刷大小，再点地面放置。按住左键拖动可连续铺设。'],
-      ['再点同一材料 / Esc','放下材料。点「收回」后单击地面移除景物，再点「收回」退出。'],
+      ['按住左键拖动','放下材料后旋转视角。按住右键或 Shift 加左键拖动，可平移到扩建的海岸。'],
+      ['滚轮向上 / 向下','指向要建造的位置滚动，围绕鼠标拉近或拉远。'],
+      ['俯视 · 左键单击','点右上角材料筐 → 分类 → 材料 → 笔刷大小，再点地面放置。按住左键拖动可连续铺设，溪水会沿着笔迹流过。'],
+      ['再点同一材料 / Esc','放下材料。收回默认用单格笔刷，先移除叠种的植物，再收底层。误操作可点「撤销」。'],
       ['天气','点已解锁的天气切换，观察不同动物和新行为。'],
       ['商店图标 / 时钟','商店用生机值解锁材料。点时钟依次切换 2、5、10、1 倍速。'],
-      ['左上角「主视角」','双击可走的陆地自动前往。W / S 前进或后退，A / D 左右移动。任一移动键可中止引路。'],
-      ['码头旁的小屋','单击场景里的小屋会打开小屋面板，不会直接把你传进屋里；点面板里的「走进木屋」才进得去。面板里能调讲解模式、提示强度和收录提醒；屋里可以点书架看动物档案墙、看墙上的上海观测地图，还能和 Lyra 当面聊天，聊天记录会保存在本机。'],
-      ['信封 → 左键点动物','新访客和新行为来信会弹出内容；旧来信只在信封留红点并标注时间，点开可读。主视角下走近发光的动物，点击它并录入图鉴。点小地图回俯视。'],
+      ['左上角「主视角」','双击可走的陆地自动前往。W / S 前进或后退，A / D 左右移动。按住 Shift 加速，按移动键可中止引路。'],
+      ['码头旁的小屋','单击场景里的小屋会打开小屋面板，不会直接把你传进屋里；点面板里的「走进木屋」才进得去。面板里能调提示模式和收录提醒；屋里可以点书架看动物档案墙、看墙上的上海观测地图，还能和 Lyra 当面聊天，聊天记录会保存在本机。'],
+      ['信封 → 左键点动物','三种模式都会通过信封和荧光提醒动物来访与新行为。主视角下走近发光的动物，点击它并录入图鉴。点小地图回俯视。'],
       ['左下手册 → 书签','切换动物与装扮。动物按上海观测数分级，100 条起三星，20–99 条四星，0–19 条五星。'],
-      ['右下角 Lyra','底部提示控制讲解频率。选「多说一点」增加习性线索，勾选收录提醒可在发现后快速翻阅手册，也能查看你和 Lyra 的聊天记录。'],
+      ['右下角 Lyra','详细模式说明现有数量和缺口，每完成三笔建造或收回，会复查当前目标。简短模式只说材料类别，不会隔几笔提醒。无提示时 Lyra 不主动说话，来信和荧光照常。'],
+      ['向 Lyra 问建造','走近 Lyra，点她聊天。说出动物名和遇到的问题，例如“我在你屋后种了林子，狗獾为什么还没来？”她会核对全岛情况，也能接着问“还缺什么？”'],
+      ['查看记录','点右下角头像，可重看教程、查聊天记录和调整收录提醒。'],
       ['合照 → 拍照','单击地面选景或点「对准我」，拖动构图，滚轮变焦，选姿势、转身，点「拍照」保存。Esc 退出。'],
       ['♫ / P / Ctrl + S','开关背景音乐 / 暂停 / 快速保存。']
     ]){
@@ -330,13 +356,9 @@
     }
     const replay=document.createElement('button');replay.textContent='重看新手教程';
     replay.onclick=()=>{$('lyra-help').close();$('tour-start').click()};$('lyra-help').append(replay);
-    for(const [id,key] of [['advice','mode'],['help-hint','hint']]){
-      for(const b of $(id).children)b.onclick=()=>{
-        state.settings[key]=b.value;saveSettings();closeLyraDialogue();updateCabin();syncHelp();
-      };
-    }
+    for(const b of $('advice').children)b.onclick=()=>switchHints(b.value);
     $('help-news').onchange=e=>{state.settings.announceGuests=e.target.checked;if(!e.target.checked)$('news-card').hidden=true;saveSettings();updateCabin()};
-    $('ask-now').onclick=()=>{$('suggestion').textContent=currentLyraHint()};
+    $('ask-now').onclick=()=>{$('suggestion').textContent=hintSpeech()};
     const music=$('mute-btn');
     function syncMusic(){music.textContent=islandMusic.enabled?'♫':'♩×';music.title=islandMusic.enabled?'关闭背景音乐':'开启背景音乐'}
     music.onclick=()=>{islandMusic.setEnabled(!islandMusic.enabled);syncMusic()};
@@ -430,7 +452,7 @@
     ...PLANTS.filter(p => p.stackLayer === 'ground' && p.stackUnderstory).map(p => Number(p.code.slice(1)))
   ]);
   const RACKS = {
-    land: { label: '水陆', kind: 'type', items: ['bare', 'fresh', 'stream', 'tidal', 'mud', 'mudflat', 'rock'] },
+    land: { label: '水陆', kind: 'type', items: ['bare', 'grass', 'fresh', 'stream', 'tidal', 'mud', 'mudflat', 'rock'] },
     plant: { label: 'E 植物', kind: 'plant', items: PLANTS_SORTED.map(p => p.code) },
     structure: { label: 'G 构件', kind: 'type', items: ['oldtree', 'deadwood', 'leaf', 'stone', 'house', 'wall', 'lamp'] },
   };
@@ -459,7 +481,7 @@
       return (options.find(p => p.mvp) || options[0])?.code;
     }).filter(Boolean));
   const STARTER_MATERIALS = new Set([
-    ...RACKS.land.items.filter(k => D_TYPES.has(k) || k === 'bare'),
+    ...RACKS.land.items.filter(k => k!=='grass' && (D_TYPES.has(k) || k === 'bare')),
     ...RACKS.structure.items.filter(k => D_TYPES.has(k)),
     ...STARTER_PLANTS,
   ]);
@@ -595,13 +617,14 @@
     syncLyraPortrait();
     world.setSeason(key);mapDirty=true;
     updateHeader();
-    setLyra(window.LyraVoice?.seasonChange?.(lyraContext(), key) || `换成了${weatherName(key)}。`);
+    setLyra(state.settings.mode==='short'?'换成'+weatherName(key)+'了，看看谁出来了吧。':window.LyraVoice?.seasonChange?.(lyraContext(), key) || `换成了${weatherName(key)}。`);
 
     saveIsland();
   }
   const MATERIAL_SLOTS = ['bare', 'fresh', 'stream', 'tidal', 'mud', 'mudflat', 'rock',
       'oldtree', 'deadwood', 'leaf', 'stone', 'house', 'wall', 'lamp'];
   const G_LIBRARY_INFO = {
+    grass:{group:'水陆',use:'在扩建的土块上铺设草皮，形成开阔草地。',extra:'可用不同大小的笔刷连续铺设'},
     bare: { group: '地形工具', use: '土块/裸地，扩岛和平整地面；也是土坡、裸土生境的基础。', extra: '从海岸往海里拖土块，可以扩出新的草地。' },
     fresh: { group: '水陆 · 基底', use: '淡水浅水：两栖类、水鸟、昆虫、饮水与繁殖的核心水面。', extra: '1–3 格深，岸线曲折，留开阔水面。' },
     stream: { group: '水陆 · 基底', use: '溪流：流水、鱼蛙、饮水和捕食；两岸可接林地、石块、草地和落叶。', extra: '1–2 格宽，连接上游林地和下游湖/湿地。' },
@@ -618,7 +641,7 @@
     lamp: { group: '构件 · 夜灯', use: '夜灯：夜间昆虫聚集，给壁虎提供捕食点；别直射水面和林地。', extra: '距墙/岩 ≤10 格，每 20×20 格 ≤1 盏。' }
   };
   const LICENSE_TIERS = [
-    { tier: 'I', price: 6, items: ['mud','E21','E23','E24','E28','E29','E33','E35'] },
+    { tier: 'I', price: 6, items: ['grass','mud','E21','E23','E24','E28','E29','E33','E35'] },
     { tier: 'II', price: 10, items: ['mudflat','rock','stone','wall','lamp','E18','E19','E25','E26','E27','E30','E31','E32','E34','E36'] },
     { tier: 'III', price: 16, items: ['E04','E05','E11','E12','E13','E14','E15'] },
     { tier: 'IV', price: 24, items: ['E02','E03','E06','E07'] }
@@ -657,7 +680,7 @@
     everHosted: new Set(),
     absent: new Set(),
     lowStrikes: {},
-    behaviors: {},
+    behaviors: {},weatherGifts:{},
     revisits: {},
     animalCells: new Map(),
     lastEval: null,
@@ -812,7 +835,7 @@
           }
         }
       }
-      state.behaviors = {};
+      state.behaviors = {};state.weatherGifts={...(p.weatherGifts||{})};
       if (p.behaviors && typeof p.behaviors === 'object') {
         for (const [id, list] of Object.entries(p.behaviors)) {
           if (!SPECIES_BY_ID.has(id) || !Array.isArray(list)) continue;
@@ -898,7 +921,7 @@
         everHosted: Array.from(state.everHosted),
         absent: Array.from(state.absent),
         lowStrikes: state.lowStrikes,
-        behaviors: state.behaviors,
+        behaviors: state.behaviors,weatherGifts:state.weatherGifts,
         revisits: state.revisits,
         residentCells: Object.fromEntries([...state.animalCells].filter(([id])=>state.everHosted.has(id)&&!state.absent.has(id))),
 
@@ -1168,11 +1191,12 @@
       lyraComplete();
       return;
     }
+    const lineStart = performance.now();
     lyraState.timer = setInterval(() => {
-      lyraState.position++;
+      lyraState.position = Math.min(lyraState.chars.length, Math.floor((performance.now()-lineStart)/8));
       if (line) line.textContent = lyraState.chars.slice(0, lyraState.position).join('');
       if (lyraState.position >= lyraState.chars.length) lyraComplete();
-    }, 9);
+    }, 16);
   }
 
   function lyraAdvance() {
@@ -1202,8 +1226,7 @@
   }
 
   function showLyraLines(messages, { replace = false, force = false } = {}) {
-    if(!force&&(state.settings.mode==='quiet'||photo||tourActive))return;
-    if(!force&&state.settings.mode==='short')messages=[String(messages[0]||'').split(/[。！？]/)[0]];
+    if(state.settings.mode==='quiet'||(!force&&(photo||tourActive)))return;
     const dialogue = $('lyra-dialogue');
     if (!dialogue) return;
     syncLyraPortrait();
@@ -1215,7 +1238,7 @@
     for (const message of messages) {
       const text = String(message || '').trim();
       if (!text || lyraState.lines.includes(text)) continue;
-      if(!force&&state.settings.mode==='short'&&lyraState.lines.length)break;
+
       lyraState.lines.push(text);
       added = true;
     }
@@ -1231,6 +1254,11 @@
     const message = String(text || '').trim();
     if (!message) return;
     if(state.settings.mode==='quiet')return;
+    if(state.settings.mode==='short'){
+      if(message.includes('天色图标'))return showLyraLines(['有新天气可以选择了，点右上角看看吧。']);
+      if(message.includes('上限'))return showLyraLines(['岛已经扩到边界了。']);
+      if(message.includes('收回工具'))return showLyraLines(['点选要收回的景物，叠种的植物会先被移除。']);
+    }
     showLyraLines([message]);
   }
 
@@ -1324,8 +1352,7 @@
         const side = STRUCTURE_SIDE[item];
         button.title = meta.name + (side ? ' · '+side*side+' 格' : ' · 可调笔刷') + (item === 'leaf' ? ' · 可叠在树下或灌丛下' : '');
         const slot=MATERIAL_SLOTS.indexOf(item); const icon=slot>=0;
-        button.innerHTML = icon
-          ? `<i class="item-symbol" style="background-position:${slot%7*100/6}% ${slot<7?26:74}%"></i><span>${esc(meta.name)}${side ? " "+side*side+"格":""}</span>`
+        button.innerHTML = item==='grass'?'<i style="font-size:26px">🌱</i><span>草地</span>':icon ? `<i class="item-symbol" style="background-position:${slot%7*100/6}% ${slot<7?26:74}%"></i><span>${esc(meta.name)}${side ? " "+side*side+"格":""}</span>`
           : `<i style="background:${meta.color}"></i><span>${esc(meta.name)}${side ? " "+side*side+"格":""}</span>`;
         button.addEventListener('click', () => {
           if(on)return disarm();
@@ -1391,6 +1418,7 @@
   const LIBRARY_SECTIONS = [['land', '水陆'], ['plant', '植物'], ['structure', '构件']];
   const LICENSE_STAMP = `<span class="library-stamp" aria-label="已购" title="已购"><svg viewBox="0 0 76 36" aria-hidden="true"><path class="stamp-ring" d="M6 17C7 8 20 3 36 3C53 2 68 8 67 18C66 28 50 32 33 31C17 30 4 25 7 15"/><path class="stamp-ring" d="M15 29C25 34 50 34 62 27M62 7C69 11 72 16 70 22"/><path class="stamp-ring" d="M20 8C29 4 40 4 48 5M12 22C19 27 27 28 34 28"/><text x="37" y="23" text-anchor="middle">已购</text></svg></span>`;
   function materialLibraryArt(item) {
+    if(item.key==='grass')return '<div class="library-art"><span style="font-size:30px">🌱</span></div>';
     const art = item.icon === 'plant'
       ? `<img src="${esc(item.iconSrc)}" alt="" loading="lazy">`
       : `<i class="item-symbol" style="background-position:${item.slot % 7 * 100 / 6}% ${item.slot < 7 ? 26 : 74}%" aria-hidden="true"></i>`;
@@ -1737,7 +1765,6 @@
     $('cabin-journal').textContent = `${state.everHosted.size} / 47`;
     expandButtonLabel($('cabin-expand'));
     document.querySelectorAll('.mode-seg button').forEach(b => b.classList.toggle('on', b.dataset.mode === state.settings.mode));
-    document.querySelectorAll('.hint-seg button').forEach(b => b.classList.toggle('on', b.dataset.hint === state.settings.hint));
     $('announce-guests').checked = state.settings.announceGuests;
     const log = $('cabin-log');
     log.replaceChildren();
@@ -2206,7 +2233,7 @@
   }
   // A feeding patch and a landing site must be near each other.
   const nearbyCover={
-    SHW001:['leaf'],SHW002:['shrub'],SHW003:['shrub'],SHW004:['dryfarm'],
+    SHW001:['leaf'],SHW002:['shrub'],SHW003:['shrub'],SHW004:['shrub'],
     SHW005:['deadwood'],SHW006:['reed'],SHW007:['fresh'],SHW008:['tidal'],
     SHW009:['mud'],SHW010:['deadwood'],SHW011:['flower'],SHW012:['shrub'],
     SHW013:['shrub'],SHW014:['shrub'],SHW015:['grass','dryfarm','paddy'],
@@ -2346,25 +2373,12 @@
   }
 
   function hintSpeech(){
+    if(!state.lastEval)return '先看看手册里的生境说明吧。';
     if(visit)return visitHint(SPECIES_BY_ID.get(visit.id));
-    if(!testing&&state.lastEval&&state.everHosted.size<1){const plan=taskPlan();return friendlyHint(plan.title+'。'+plan.speech)}
-    if(testing&&!$('test-panel').hidden){
-      const target=SPECIES_BY_ID.get($('test-species').value);
-      if(!state.everHosted.has(target.id))return target.name+'：'+friendlyHint(buildAdvice(target));
-    }
-    const choices=SPECIES.filter(sp=>!state.everHosted.has(sp.id)).map(sp=>{
-      const r=state.lastEval.results[sp.id], advice=buildAdvice(sp);
-      const cost=(/许可|未解锁/.test(advice)||r.total>=r.upper?200:0)+(sp.tier==='D'?0:10)+
-        r.gates.filter(g=>!g.pass).length*20+Math.max(0,r.threshold-r.total);
-      return {sp,advice,cost};
-    }).sort((a,b)=>a.cost-b.cost);
-    if(!choices.length)return state.absent.size
-      ? `47 种动物都已记录；还有 ${state.absent.size} 种暂别岛上。把生境补好，它们会再回来。`
-      : '47 种动物都已记录，而且在岛上住下啦。';
-    const {sp}=choices[0];
-    const need=friendlyHint(buildAdvice(sp));
-    const extra=state.settings.hint==='vague'&&!need.includes('喜欢')?` ${preferenceSummary(sp)}。`:'';
-    return friendlyHint(`想见见${sp.name}吗？${need}${extra}`);
+    const chosen=testing&&!$('test-panel').hidden?SPECIES_BY_ID.get($('test-species').value):null;
+    if(chosen&&!state.everHosted.has(chosen.id))return chosen.name+'喜欢什么环境？'+buildAdvice(chosen);
+    const plan=taskPlan();
+    return plan.title.startsWith('迎接')?'想见'+plan.title.slice(2)+'吗？'+plan.speech:plan.speech;
   }
 
   function askLyra() {
@@ -2393,20 +2407,40 @@
   let residentCheckTimer=null;
   let lastBehaviorScan=0, behaviorQuietSince=0, behaviorNextAt=0;
   const behaviorNotices=new Map();
-  const quietNotices=new Set();
-  let lastQuietScan=-Infinity;
+
+
+  let glowScan=-Infinity,glowUntil=0,glowWeather='',glowIndex=0,lit=[];
   function checkBehaviorNews(now){
-    if(state.settings.mode==='quiet'){
-      if(paused||!world||!canVisit()||now-lastQuietScan<1000)return;
-      lastQuietScan=now;
-      const lines=[];
+    const sky=state.season+':'+state.night;
+    if(world&&(sky!==glowWeather||now-glowScan>=400)){
+      glowScan=now;
+      if(sky!==glowWeather){glowWeather=sky;glowIndex=0;glowUntil=0}
+      if(now>=glowUntil){
+        const pool=[];
+        for(const id of state.everHosted){
+          const b=world.currentBehavior(id);
+          if(b?.visible&&b.type&&!state.absent.has(id)&&!observedBehaviors(id).has(b.type))pool.push(id);
+        }
+        lit=pool.length?pool.slice(glowIndex%pool.length,glowIndex%pool.length+2):[];
+        glowIndex=pool.length?(glowIndex+lit.length)%pool.length:0;
+        glowUntil=now+(lit.length?20800:900);
+      }
       for(const id of state.everHosted){
-        if(state.absent.has(id))continue;
-        const info=world.currentBehavior(id),key=id+':'+info?.type;
-        if(!info?.visible||!info.type||quietNotices.has(key)||observedBehaviors(id).has(info.type))continue;
-        const sp=SPECIES_BY_ID.get(id);
-        quietNotices.add(key);
-        lines.push(sp.name+' · '+behaviorPlace(sp)+' · '+info.type);
+        const b=lit.includes(id)&&world.currentBehavior(id);
+        world.behaviorGlow(id,!!(b?.visible&&b.type&&now<glowUntil-800&&!observedBehaviors(id).has(b.type)));
+      }
+    }
+    if(state.settings.mode==='quiet'){
+      // Report the glowing animals without waiting for Lyra to leave home.
+      if(paused||!world||!canVisit()||paint||now>=glowUntil-800)return;
+      const lines=[];
+      for(const id of lit){
+        const b=world.currentBehavior(id),sp=SPECIES_BY_ID.get(id);
+        if(!sp||state.absent.has(id)||!b?.visible||!b.type||observedBehaviors(id).has(b.type))continue;
+        const key=id+':'+b.type;
+        if(now-(behaviorNotices.get(key)??-Infinity)<600000)continue;
+        behaviorNotices.set(key,now);
+        lines.push(sp.name+' · '+behaviorPlace(sp)+' · '+b.type);
       }
       if(lines.length)mail('新行为\n'+lines.join('\n'),{kind:'behavior',fresh:true});
       return;
@@ -2440,10 +2474,10 @@
     if(!sp)return;
     behaviorNotices.set(pick.key,now);
     behaviorNextAt=now+90000+Math.random()*90000;
-    mail('新行为 · '+sp.name+'正在'+behaviorPlace(sp)+'展示「'+pick.info.type+'」',{kind:'behavior',fresh:true});
+    mail(state.settings.mode==='short'?sp.name+'在'+behaviorPlace(sp)+'有了新动静。':'新行为 · '+sp.name+'正在'+behaviorPlace(sp)+'展示「'+pick.info.type+'」',{kind:'behavior',fresh:true});
     world.markBehaviorTarget?.(pick.id, 75000);
     const where=behaviorPlace(sp);
-    const behaviorLine = window.LyraVoice?.behaviorWatch
+    const behaviorLine = state.settings.mode==='short'?sp.name+'在'+where+'有了新动静，去看看它的「'+pick.info.type+'」吧。':window.LyraVoice?.behaviorWatch
       ? window.LyraVoice.behaviorWatch(lyraContext(), { id: pick.id, species: sp.name, type: pick.info.type, place: where })
       : behaviorSpeech(sp,pick.info.type,where);
     showLyraLines([behaviorLine], { replace: true });
@@ -2466,6 +2500,7 @@
     const above=placementInfo(sp.id)?.surface==='branch';
     const again=visit?.revisit&&state.everHosted.has(sp.id);
     const returning=!!visit?.returning;
+    if(state.settings.mode==='short')return sp.name+(returning?'回来了。':again?'带着同伴来了。':'来访了。')+'去岛上'+place+'附近看看吧。';
     return sp.name+(again?'又带着同伴来看你啦。':returning?'回来啦。':'来访了。')+'去岛上'+place+'附近，'+(above?'抬头看树冠下伸出的枝条。':'留意发光的身影。')+(again?'点中它，族群会变得更热闹~':returning?'点中它就能回到岛上~':'点中它就能入住。');
   }
   function behaviorPlace(sp){
@@ -2571,7 +2606,9 @@
     if(!fresh||!['visit','behavior'].includes(kind))return;
     const note=$('letter-preview');
     clearTimeout(letterTimer);
-    note.replaceChildren(line.cloneNode(true));
+    if(note.hidden)note.replaceChildren();
+    note.prepend(line.cloneNode(true));
+    while(note.children.length>3)note.lastChild.remove();
     note.hidden=false;note.scrollTop=0;
     if(!matchMedia('(prefers-reduced-motion: reduce)').matches)note.animate([{opacity:0,transform:'translateY(-7px) scale(.96)'},{opacity:1,transform:'none'}],{duration:210});
     letterTimer=setTimeout(dismissLetter,Math.min(18000,5800+note.textContent.length*90));
@@ -2595,7 +2632,7 @@
     if(initial){
       visit=null; waiting.clear(); clockLabel();
       $('visit-button').setAttribute('aria-expanded','false');
-      quietNotices.clear();
+      
       $('visit-mail').hidden=true;dismissLetter();renderLetters();
       if(restoredVisit){
         const {id,cell,left,revisit,returning}=restoredVisit;
@@ -2735,7 +2772,7 @@
     mail('访客来信 · '+visitHint(sp),{kind:'visit',fresh:true});
     if(testing)saveIsland();
     clockLabel(); updateCabin();
-    const arrivalLine = window.LyraVoice?.arrival ? window.LyraVoice.arrival(lyraContext(), sp) : visitHint(sp);
+    const arrivalLine = state.settings.mode==='short'?visitHint(sp):window.LyraVoice?.arrival ? window.LyraVoice.arrival(lyraContext(), sp) : visitHint(sp);
     showLyraLines([arrivalLine],{replace:true});
     renderBuildGuide();
   }
@@ -2888,19 +2925,21 @@
       if(visit?.id!==id)return;
     }else if(!known)return;
     const sp=SPECIES_BY_ID.get(id),info=world.currentBehavior(id);
-    if(known&&(!info?.visible||!info.type||observedBehaviors(id).has(info.type))){
+    const growing=known&&visit?.id===id&&visit.revisit&&!state.absent.has(id);
+    const social=growing||(!known&&groupSize(id)>1);
+    if(known&&!growing&&(!info?.visible||!info.type||observedBehaviors(id).has(info.type))){
       return finishKnown(id,info,false);
     }
     const card=$('found'), canvas=$('found-pose'), stage=$('found-stage');
     const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const portrait=world.portrait(id,canvas,reduced);
+    const portrait=world.portrait(id,canvas,reduced,social);
     if(!portrait)return known?finishKnown(id,info,true):undefined;
     const about=fieldMarks[Number(id.slice(3))-1]||'';
     const title=$('found-title'), action=$('found-action'), text=$('found-about'), button=$('found-save');
     title.textContent='恭喜你找到了'+sp.name+'！';
     action.textContent='识别特征 · '+about+'。';
-    const behavior=info?.activity==='alert'&&info.mode!=='alert'?'保持警戒，留意周围动静':
-      fieldActions[info?.preset+':'+info?.light]?.[Number(id.slice(3))]||info?.type||'在原地停留';
+    const behavior=info?.poseText||(info?.activity==='alert'&&info.mode!=='alert'?'保持警戒，留意周围动静':
+      fieldActions[info?.preset+':'+info?.light]?.[Number(id.slice(3))]||info?.type||'在原地停留');
     text.textContent='当前行为 · '+behavior+'。';
     if(!state.everHosted.has(id)){
       const next=Wardrobe.reward([...Array.from(state.everHosted,k=>SPECIES_BY_ID.get(k)).filter(Boolean),sp],true).find(g=>g.id===id);
@@ -2916,6 +2955,18 @@
       action.textContent=sp.name+' · '+info.type;
       text.textContent=info.description||behavior+'。';
     }
+    if(social){
+      const count=growing?Math.min(SOCIAL_GROUPS[id].max,groupSize(id)+SOCIAL_GROUPS[id].step):groupSize(id);
+      title.textContent=growing?'又有新伙伴来了！':sp.name+'结伴上岛了！';
+      action.textContent=sp.name+' · '+count+' 只';
+      text.textContent=growing?'小岛上的'+sp.name+'又多了伙伴，一起记下这次相聚吧。':'它们一起来到了小岛，看看谁先向同伴打招呼？';
+      button.textContent=growing?'记录群居扩大':'录入图鉴';
+    }else if(known){
+      title.textContent='发现新行为！';action.textContent=sp.name+' · '+info.type;
+      text.textContent=info.description||behavior;button.textContent='记录行为';
+    }else button.textContent='录入图鉴';
+    const souvenir=known&&weatherGift(id,info);
+    if(souvenir)text.textContent+='  '+sp.name+'送来了「'+souvenir.name+'」！';
     card.oncancel=e=>e.preventDefault();
     card.classList.remove('filing');
     button.disabled=false;
@@ -3007,10 +3058,10 @@
   }
 
   // ---------- world refresh ----------
-  function refreshWorldGrid() {
+  function refreshWorldGrid(bounds=null) {
     if (!world) return;
     mapDirty=true;
-    world.setIsland(state.grid,state.size,state.season,state.touched,state.plantKinds,state.stackShrub,state.stackGround);
+    world.setIsland(state.grid,state.size,state.season,state.touched,state.plantKinds,state.stackShrub,state.stackGround,bounds);
     const spot = cabinSpot();
     if (spot) world.setCabin(spot.x, spot.z, spot.rotation);
     Wardrobe.checkStand();
@@ -3027,18 +3078,9 @@
     }
   }
 
-  function updateHintText() {
-    if(soil())setLyra('贴着沙滩向海里拖动土块，就能接出新的陆地。按 Esc 放下材料。',{force:true});
-    const idle=emptyHand&&!state.expanding&&!state.clearing;
-    $('hint-pill').textContent = idle?(world?.following?'拖动环顾 · 双击引路 · WASD 行走 · 点击动物收集':'拖动旋转 · 滚轮缩放 · 选材料建造 · P 暂停') : state.expanding
-      ? '扩岛：从现在的海岸往海里拖成草地；虚线框是 150×150 上限。'
-      : state.clearing
-        ? '收回：点击或拖动移除；树下先收叠加层再收底层，多格构件整件收回。再点“收回中”退出。'
-        : world?.walking
-          ? '拖动环顾 · WASD 行走'
-          : '选材料后点击地面 · 按住拖动可连片 · 右键拖动环顾 · 滚轮缩放';
+  function updateHintText(){
+    $('hint-pill').textContent='双击地面引路 · WASD 行走 · 按住 Shift 加速';
   }
-
 
   function updateActiveSize() {
     const next = computeActiveSize();
@@ -3064,7 +3106,7 @@
     renderRack();
     renderClear();
     renderToolOptions();
-    world.fitCameraSize(MAX_SIZE, true);
+    world.updateBuildLimit(MAX_SIZE);
     world.setMaxGuide(true);
     world.setBrush(null, currentBrushSize(), false);
     updateHeader();
@@ -3076,7 +3118,7 @@
   function exitExpandMode({ quiet = false } = {}) {
     if (!state.expanding) return;
     state.expanding = false;
-    world.fitCameraSize(state.activeSize, true);
+    world.updateBuildLimit(state.activeSize);
     world.setMaxGuide(false);
     world.setBrush(null, currentBrushSize(), false);
     renderToolOptions();
@@ -3095,7 +3137,7 @@
     if (!state.expanding || state.activeSize < MAX_SIZE) return;
     state.expanding = false;
     state.capWarned = true;
-    world.fitCameraSize(MAX_SIZE, true);
+    world.updateBuildLimit(MAX_SIZE);
     world.setMaxGuide(false);
     world.setBrush(null, currentBrushSize(), false);
     renderToolOptions();
@@ -3144,7 +3186,7 @@
     state.licenseSpent = 0;
     state.absent = new Set();
     state.lowStrikes = {};
-    state.behaviors = {};
+    state.behaviors = {};state.weatherGifts={};
     state.revisits = {};
     document.querySelectorAll('.delivery').forEach(b=>b.classList.remove('delivery'));
     restoreOrder();state.minute=480;state.night=false;world?.setNight(false);
@@ -3206,55 +3248,98 @@
     return {type,plant,locked,price,label:rack+' → '+materialLabel(id),category};
   }
 
-  function buildStep(rule,detail){
-    if(rule.kind==='host')return '先选「'+rule.name+'」为目标，等它来访并点中它。';
-    if(rule.kind==='human')return rule.mode==='far'?'用「收回」移走附近屋宇，离栖息地至少 '+(rule.radius+1)+' 格。':'在栖息地 '+rule.radius+' 格内放一座屋宇。';
-    if(rule.kind==='distance')return '把'+materialLabel(TYPE_KEYS[rule.left[0]])+'放在'+materialLabel(TYPE_KEYS[rule.right[0]])+'旁，相距不超过 '+rule.value+' 格。';
-    if(rule.kind==='edge')return '让'+rule.text.split('共享边')[0].replace('–','和')+'贴边相邻，沿边延长 '+(detail.target-detail.actual)+' 格。';
+  function ruleName(rule){
+    if(rule.kind==='patch')return '连成片的林地';
+    const raw=(rule.text||'').split(/[≥≤<>＝=]/)[0].replace(/单块林/,'连片林地').trim();
+    return raw==='林'?'林地':raw||'合适的生境';
+  }
+  function buildStep(rule,detail,short=false){
+    if(rule.kind==='or'){
+      const options=rule.options.map(raw=>({raw,...engine.evalCondition(raw,state.lastEval.metrics,{},residents())}));
+      const best=options.sort((a,b)=>b.sat-a.sat)[0];
+      return buildStep(best.raw,best,short);
+    }
+    if(rule.kind==='host')return '先吸引'+rule.name+'来岛上，见到它后记得录入图鉴。';
+    if(rule.kind==='human'){
+      if(rule.mode==='far'){
+        if(detail.actual>=1e9)return '先补齐它需要的生境，再检查附近有没有屋宇。';
+        return short?'屋宇离栖息地太近了，试着把屋宇移远些。':'屋宇离核心生境最近只有'+detail.actual+'格，至少要隔开'+(rule.radius+1)+'格。请把附近的屋宇移远些。';
+      }
+      return short?'在栖息地旁添些屋宇吧。':'在核心生境'+rule.radius+'格内放一座屋宇。';
+    }
+    if(rule.kind==='distance'){
+      const pair=ruleName(rule).replace(/[–—-]/,'和');
+      return short?'让'+pair+'靠得近些。':'让'+pair+'相距不超过'+detail.target+'格。';
+    }
+    const need=Math.max(0,detail.target-detail.actual),name=ruleName(rule);
+    if(rule.kind==='patch')return short?'把零散的树林连起来，树与树之间别留空地。':'最大一片林地有'+detail.actual+'格，需要'+detail.target+'格。沿林缘补足'+need+'格，或把附近的树林接起来。斜角相接不算连片。';
+    if(rule.kind==='edge'){
+      const pair=name.replace('共享边','').replace(/[–—-]/,'和');
+      return '让'+pair+'贴着彼此铺开'+(short?'。':'，还差'+need+'条相邻的格边。');
+    }
     const item=guideMaterial(rule);
-    if(!item)return rule.text;
-    if(item.locked)return item.label+' 还未解锁。点右上角商店打开「材料库」，用 '+item.price+' 生机值购买后可无限放置。';
+    const unit=item&&DATA.types[item.type]?.measure==='count'?'个':'格';
+    if(rule.op==='≤')return name+'太多了，请收回'+(short?'一些':(detail.actual-detail.target)+unit)+'。';
+    if(short)return '还需要更多'+name+'。'+(item?.locked?'可以去材料库看看。':'');
+    const progress=name+'已有'+detail.actual+unit+'，还差'+need+unit+'。';
+    if(!item)return progress;
     const {plant,type,label}=item;
-    const missing=Math.max(1,detail.target-detail.actual);
-    const amount=plant?Math.ceil(missing/plant.footprint**2):missing;
-    const unit=plant?'株':DATA.types[type].measure==='count'?'个':'格';
-    let where='放在空草地上';
-    if(type==='fresh')where=missing>=20?'用 5×5 笔刷点空草地，沿岸留草甸':'用小笔刷在空草地上补水，沿岸留草甸';
-    if(type==='mudflat')where='用 1 格笔刷沿海岸铺，旁边留海水';
-    if(type==='mud')where='贴着淡水边缘铺在陆地上';
-    if(type==='aquatic')where='先挖淡水，再把它种在水面上，另留一片开阔水面';
-    if(type==='reed')where='沿淡水岸种在陆地上，保留水面';
-    if(rule.kind==='patch')where='贴着最大林地往外种，树丛之间不留空格';
-    if(type==='house')where='靠近淡水放置，预留 3×3 空地';
-    if(type==='grass')where='也可以用「收回」恢复原来的草地';
-    if(type==='tidal')where='沿海岸挖，保持和外海连通';
-    if(type==='lamp')where='放在墙边，与墙相距不超过 10 格';
-    if(type==='shrub'&&rule.kind!=='patch')where='在这片生境附近多种一些，尽量连成一丛';
-    return (item.category?'还缺'+item.category+'。':'')+label+'，再'+(plant?'种':'放')+amount+unit+'。'+where+'。';
+    const amount=plant?Math.ceil(need/plant.footprint**2):need;
+    const action=item.locked?'先到材料库用'+item.price+'点生机值给'+materialLabel(plant?.code||type)+'盖章。':'';
+    const where={fresh:'在空地挖浅塘，岸边留些草甸。',reed:'沿淡水岸种植。',aquatic:'种在淡水里，留出开阔水面。',mudflat:'贴着海岸铺。',shrub:'尽量种在它落脚的地方附近。',tidal:'留出和外海相连的水面。'}[type]||'';
+    return progress+action+label+'，再'+(plant?'种':'放')+amount+(plant?'株':unit)+'。'+where;
   }
 
-  function buildAdvice(sp){
-    const r=state.lastEval.results[sp.id];
-    if(isAway(sp.id))return '已经记录过，现在暂时离岛了。把住处恢复到它喜欢的样子，它会再回来。';
-    if(state.everHosted.has(sp.id))return '已经入住。点「推荐目标」继续，也可以自行选一种。';
+  function buildAdvice(sp,short=state.settings.mode==='short',full=false){
+    const r=state.lastEval.results[sp.id],spec=engine.prepared.find(x=>x.id===sp.id);
     if(visit?.id===sp.id)return visitHint(sp);
+    if(state.everHosted.has(sp.id)&&!isAway(sp.id))return '它已经住在岛上了。换个时段或天气观察它吧。';
+    const failures=r.gates.flatMap((g,i)=>g.pass?[]:[{raw:spec.gates[i],...g}]);
+    const details=[r.c,r.r,r.f,r.s].flatMap(g=>g.details);
+    if(failures.length){
+      if(full)failures.sort((a,b)=>Number(b.raw.kind==='patch')-Number(a.raw.kind==='patch'));
+      return failures.slice(0,full?failures.length:1).map(d=>buildStep(d.raw,d,short)).join(full?'\n':'');
+    }
     if(r.total>=r.upper){
-      const type=sp.coreTypes.find(k=>!['grass','tidal'].includes(k)&&state.lastEval.metrics.positions[IDX[k]]?.length);
-      return '生境有点“过火”啦——现在超过了它喜欢的来访区间。用「收回」轻轻移走少量'+(type?materialLabel(type):'材料')+'，把环境调回合适范围，每次只收一处，再等等看。';
+      const excess=details.filter(d=>d.pass&&d.raw.kind==='area'&&d.actual>=d.target&&d.raw.op==='≥')
+        .filter(d=>d.raw.groups.flat().some(t=>!['tidal','grass'].includes(TYPE_KEYS[t])))
+        .sort((a,b)=>(a.actual-a.target)-(b.actual-b.target))[0];
+      const name=excess?ruleName(excess.raw):'重复的材料';
+      return (short?'布置得有些密了。':'生境得分为'+r.total.toFixed(1)+'，需要低于'+r.upper+'。')+'先试着收回'+(short?'少量':'一处')+name+'，保留必要的生境。';
     }
-    const spec=engine.prepared.find(x=>x.id===sp.id);
-    const gate=r.gates.findIndex(g=>!g.pass);
-    if(gate>=0)return buildStep(spec.gates[gate],r.gates[gate]);
-    if(r.eligible&&!allowedPlacementTypes(sp,state.lastEval.metrics).length)return placementInfo(sp.id)?.surface==='wall'?'还缺可以攀爬的墙面。用构件里的墙或屋舍，在夜灯附近放一处。':'还缺落脚点。'+attractionHints[sp.id];
-    if(r.spaceBlocked){
-      const habitat=allowedPlacementTypes(sp,state.lastEval.metrics)[0];
-      return '换一片离其他动物至少 5 格的位置，给「'+materialLabel(habitat)+'」留出落脚点，周围 8 格内要有'+nearbyCover[sp.id].map(materialLabel).join('或')+'。';
+    if(r.eligible){
+      if(!allowedPlacementTypes(sp,state.lastEval.metrics).length)return '还缺合适的落脚点。'+attractionHints[sp.id];
+      if(r.spaceBlocked){
+        const type=allowedPlacementTypes(sp,state.lastEval.metrics)[0];
+        if(placementInfo(sp.id)?.surface==='wall')return '附近的墙面没有空位，试着在另一处添一段墙。';
+        return '还缺能落脚的地方。让'+materialLabel(type)+'靠近'+nearbyCover[sp.id].map(materialLabel).join('或')+(short?'，避开其他动物。':'，两者相距不超过8格，离其他动物至少5格。');
+      }
+      return visit?'这里已经合适了，先等当前的访客入住或离开吧。':'住处已经合适了，来访还要等一会儿，不用继续加材料。';
     }
-    if(r.eligible&&state.settings.mode!=='detailed')return '来信会显示在左上角信封下方。';
-    if(r.eligible)return visit?'条件已满足，等当前访客入住或离开后再抽取。':'已进入候选。保持现有生境，留意信封。点时钟可切换倍率。';
-    const options=[r.c,r.r,r.f,r.s].flatMap(group=>group.details).filter(d=>!d.pass);
-    const step=options.find(d=>{const g=guideMaterial(d.raw);return g && !g.locked;})||options[0];
-    return step?'落脚条件已满足，再提高生境分。'+buildStep(step.raw,step):attractionHints[sp.id];
+    const unmet=details.filter(d=>!d.pass);
+    const next=unmet.find(d=>guideMaterial(d.raw)?.locked===false)||unmet[0];
+    return next?(full?'必要条件都满足了，目前生境得分'+r.total.toFixed(1)+'，还需达到'+r.threshold+'。可以这样改善：':'')+buildStep(next.raw,next,short):attractionHints[sp.id];
+  }
+
+  function habitatQuestion(q,last){
+    if(!state.lastEval||/怎么收回材料|提示模式|讲解模式|提示强度/.test(q))return null;
+    const named=SPECIES.filter(s=>q.includes(s.name)).sort((a,b)=>b.name.length-a.name.length)[0];
+    if(!/没来|没到|没出现|不来|没有来|没有出现|不出现|没能来|引来|来不了|不肯来|等不到|怎么才能|还没|想见|没见|没找到|吸引|条件|搭建|建造|种|铺|放了|缺|太多|多少|几格|还差|生境|连片|收回|不够|来访|入住|怎么改|怎么办|还要|还需/.test(q))return null;
+    const sp=named||last||(/还差|还缺|还需要|下一步/.test(q)?SPECIES_BY_ID.get(taskTarget):null);
+    if(!sp)return null;
+    const r=state.lastEval.results[sp.id];
+    const nearCabin=/小屋|木屋|你.*屋|屋后|屋子/.test(q);
+    const extra=nearCabin&&r.gates.some((g,i)=>engine.prepared.find(x=>x.id===sp.id).gates[i].kind==='human')?'我的小屋不计入屋宇距离，只有你建的屋宇才算。':'';
+    let intro=extra+'我查了'+sp.name+'的来访条件。';
+    if(nearCabin&&/林|树/.test(q)){
+      const m=state.lastEval.metrics,n=m.size;
+      const nearby=[...m.positions[IDX.broadleaf],...m.positions[IDX.mixed]].filter(i=>{
+        const x=i%n+.5-(n/2-START_SIZE/4),y=Math.floor(i/n)+.5-(n/2+START_SIZE/4);
+        return x>y&&Math.hypot(x,y)<=20;
+      }).length;
+      intro='我屋后20格内的阔叶林和混交林合计'+nearby+'格。'+extra;
+    }
+    return {sp,text:intro+buildAdvice(sp,false,true),suggestions:['还缺什么材料？','怎么切换提示模式？','怎么收回材料？']};
   }
 
   let taskTarget=null;
@@ -3265,7 +3350,7 @@
       const sp=SPECIES_BY_ID.get(visit.id);
       return {title:'找到'+sp.name,speech:visitHint(sp),button:'读来信',action:()=>$('visit-button').click()};
     }
-    if(pending&&state.settings.mode!=='detailed')return {title:'观察小岛',speech:'点左下角手册，看看动物喜欢什么生境。',button:'翻手册',action:()=>openJournal()};
+    if(pending&&state.settings.mode!=='detailed')return {title:'观察小岛',speech:'先留意岛上的动静吧，也可以翻翻手册。',button:'翻手册',action:()=>openJournal()};
     if(pending){
       const name=SPECIES_BY_ID.get(pending).name;
       return {title:'等'+name+'来访',speech:'住处已备好。点右上角时钟切换倍率，留意信封下方的消息。也可以先翻手记，看看下一种动物喜欢什么。',button:'翻手记',action:()=>$('journal-btn').click()};
@@ -3276,7 +3361,7 @@
       const cost=(blocked?1000:0)+r.gates.filter(g=>!g.pass).length*25+Math.max(0,r.threshold-r.total);
       return {sp,speech,cost,blocked};
     }).sort((a,b)=>a.cost-b.cost);
-    const chosen=options.find(o=>o.sp.id===(n?taskTarget:'SHW046')&&!o.blocked)||options[0];
+    const chosen=options.find(o=>o.sp.id===(taskTarget||(!n?'SHW046':null)))||options[0];
     if(!chosen)return {title:'手记已集齐',speech:'点手记重温观察记录。',button:'翻手记',action:()=>$('journal-btn').click()};
     const {sp,speech}=chosen;
     taskTarget=sp.id;
@@ -3294,13 +3379,13 @@
 
   function refreshTasks(){
     const n=state.everHosted.size,box=$('first-tasks');
-    box.hidden=skipTasks||n>=1||!state.lastEval||!$('test-panel').hidden;
+    box.hidden=state.settings.mode==='quiet'||skipTasks||n>=1||!state.lastEval||!$('test-panel').hidden;
     if(box.hidden)return;
     const plan=taskPlan();
     $('task-count').textContent=n+' / 1 种';
     $('task-meter').value=n;
     $('task-title').textContent=plan.title;
-    $('task-tip').textContent=friendlyHint(plan.speech);
+    $('task-tip').textContent=plan.speech;
     $('task-action').textContent=plan.button;
     $('task-action').onclick=plan.action;
     $('task-unlock').textContent='新记录会转换为生机值，可在「材料库」购买材料';
@@ -3321,19 +3406,21 @@
       if($('welcome').open)$('welcome').close();
     }
     const introSteps=[
-      ['#follow-btn','切换视角与移动','点击主视角或小地图，双击地面引路，按 WASD 接管移动。走近动物再点击它。切回俯瞰全岛就能建造。'],
+      ['#follow-btn','切换视角与移动','点击主视角或小地图，双击地面引路，按 WASD 接管移动，按住 Shift 加速。走近动物再点击它。切回俯瞰全岛就能建造。'],
       ['#weather','换个天气再观察','点击已解锁的天气切换。不同天气会有不同的动物出现，熟悉的动物也可能展示新行为。多收集物种还能解锁更多天气。'],
-      ['#lyra-avatar','随时找 Lyra','需要调整提示时，点右下角 Lyra 头像。可选详细、简短或不提示，调整线索多少和收录提醒，也能重看教程和查看聊天记录。'],
-      [null,'小屋和面基','码头旁的小屋，单击会打开小屋面板，点「走进木屋」才进门。面板里能调讲解和提示；进去后点书架看动物档案墙、看墙上的上海观测地图，还能和 Lyra 当面聊天；聊天记录会保存。'],
+      ['#lyra-avatar','随时找 Lyra','需要调整提示时，点右下角 Lyra 头像。详细会报数量，每建三笔复查一次。简短只提示材料类别。无提示时 Lyra 不主动说话，来信和荧光照常。'],
+      [null,'直接问建造问题','靠近 Lyra，点她聊天。试着问“我在小屋后种了树林，狗獾怎么还没来？”她会核对岛上的林地、灌丛和落脚点。也可以追问还缺什么。'],
+      ['#basket-btn','在海岸建造','右键拖动平移，指向目标滚轮缩放。按住左键拖画溪水。收回默认一格，叠种时先收上层，点撤销能恢复上一笔。'],
+      [null,'走进小屋','码头旁的小屋，单击会打开小屋面板，点「走进木屋」才进门。面板里能调讲解和提示；进去后点书架看动物档案墙、看墙上的上海观测地图，还能和 Lyra 当面聊天；聊天记录会保存。'],
       ['#pause-btn','时间、音乐与存档','点时钟切换 2、5、10、1 倍速。♫ 开关音乐，P 暂停或继续，Ctrl + S 存档。暂停菜单可存档回标题。'],
       ['#journal-btn','手册和装扮','左下角翻开手册，查动物习性、收集进度和礼物。点装扮书签试穿，拖动人物转身，选好后保存。'],
       ['#photo-btn','和动物合照','点合照，再点地面取景或「对准我」。拖动旋转、滚轮变焦，选姿势或转身，点「拍照」保存，Esc 退出。'],
       ['#library-btn','建造与撤销','右上角商店可用生机值解锁材料。材料筐里点「收回」移除景物，「撤销」退回上一步，Esc 放下材料。']
     ];
     const controls=[
-      ['#basket-btn','先认识小岛','按住左键拖动旋转，滚轮缩放。俯视负责建造，主视角负责收集。点右上角材料筐。'],
+      ['#basket-btn','先认识小岛','空手左键拖动旋转，右键拖动平移。俯视负责建造，主视角负责收集。点右上角材料筐。'],
       ['[data-rack="land"]','为中华蟾蜍准备家园','在材料筐中点「水陆」。我们先挖一片浅塘。'],
-      ['[data-item="fresh"]','选择淡水浅水','点淡水浅水。再点一次可放下，拿着材料时按住右键拖动转向。'],
+      ['[data-item="fresh"]','选择淡水浅水','点淡水浅水。再点一次可放下，拿着材料时也能用右键平移。'],
       ['[data-brush="5"]','选择 5 格笔刷','点击数字 5，一次就能挖出 5 × 5 格浅塘。'],
       [null,'亲手挖一片浅塘','在岛中央没有建筑的草地上单击左键，岸边留草。等动物觉得这里适合居住，我们再继续。'],
       ['#day-btn','浅塘准备好了','等待第一位访客。可以点时钟加速，信封下方会弹出来访消息。'],
@@ -3583,7 +3670,7 @@
     state.licenseSpent = 0;
     state.absent = new Set();
     state.lowStrikes = {};
-    state.behaviors = {};
+    state.behaviors = {};state.weatherGifts={};
     state.revisits = {};
     document.querySelectorAll('.delivery').forEach(b=>b.classList.remove('delivery'));
     restoreOrder();state.minute=480;state.night=false;world?.setNight(false);
@@ -3641,7 +3728,7 @@
       if(outside(x,y))continue;
       const i=y*MAP_SIZE+x,k=TYPE_KEYS[state.grid[i]];
       if(state.owners[i])return true;
-      if(k==='bare'||k==='tidal'||(k==='grass'&&!state.touched[i]))continue;
+      if(k==='bare'||k==='tidal'||(k==='grass'&&!(state.plantKinds[i]||state.stackShrub[i]||state.stackGround[i])))continue;
       if(!fixedMaterial()&&k===state.tool)continue;
       if((k==='fresh'||k==='stream')&&state.rack==='plant'&&['reed','aquatic','saltmarsh'].includes(state.tool))continue;
       return true;
@@ -3697,6 +3784,15 @@
   function preview(cell){
     world.setBrush(cell,currentBrushSize(),!!cell&&allowed(cell.x,cell.y)&&!overlaps(cell.x,cell.y));
   }
+  function markEdit(i){
+    const b=paint.bounds,x=i%MAP_SIZE,y=Math.floor(i/MAP_SIZE);
+    b.x0=Math.min(b.x0,x);b.x1=Math.max(b.x1,x);
+    b.y0=Math.min(b.y0,y);b.y1=Math.max(b.y1,y);
+    const old=paint.snapshot.grid[i],next=state.grid[i];
+    b.coast||=old===IDX.tidal||next===IDX.tidal;
+    b.water||=b.coast||WATER_TYPES.has(TYPE_KEYS[old])||WATER_TYPES.has(TYPE_KEYS[next])||old===IDX.paddy||next===IDX.paddy;
+    world.previewCell(i,state.clearing);
+  }
   function applyBrush(cx, cy) {
     const b=currentBrushSize();
     if(fixedMaterial()&&paint?.stamp&&Math.max(Math.abs(cx-paint.stamp.x),Math.abs(cy-paint.stamp.y))<b)return false;
@@ -3726,6 +3822,7 @@
       for(const i of leafPlan.cells){
         if(state.stackGround[i]===STACK_LEAF_CODE)continue;
         state.stackGround[i]=STACK_LEAF_CODE;
+        markEdit(i);
         state.touched[i]=1;
         changed=true;
       }
@@ -3740,6 +3837,7 @@
           state.touched[i]=1;
           if(stack.layer==='shrub')state.stackShrub[i]=stack.code;
           else state.stackGround[i]=stack.code;
+          markEdit(i);
           if(paint)paint.stamp={x:cx,y:cy};
           return true;
         }
@@ -3748,33 +3846,44 @@
     let changed = false;
     if(erase){
       const restore=i=>{
-        if(paint.erased.has(i))return;
+        if(paint.erased.has(i)||paint.layerCleared.has(i))return;
+        if(!paint.removeLand&&!state.owners[i]&&!state.plantKinds[i]&&
+          (state.grid[i]===IDX.grass||state.grid[i]===IDX.bare))return;
         paint.erased.add(i);
-        const below=state.substrate[i];
-        const type=below?below-1:IDX[baseLandKindAt(i%MAP_SIZE,Math.floor(i/MAP_SIZE))||'tidal'];
-        if(state.owners[i]||state.grid[i]!==type||state.touched[i]||state.plantKinds[i]||state.stackShrub[i]||state.stackGround[i])changed=true;
+        const below=state.substrate[i],base=baseLandKindAt(i%MAP_SIZE,Math.floor(i/MAP_SIZE));
+        // Old saves did not record the grass beneath plants on reclaimed land.
+        const onFill=!base&&state.grid[i]!==IDX.tidal&&(state.plantKinds[i]||state.owners[i]||![IDX.bare,IDX.grass,IDX.mudflat].includes(state.grid[i]));
+        const type=below?below-1:onFill?IDX.grass:IDX[base||'tidal'];
+        if(!state.owners[i]&&state.grid[i]===type&&!state.touched[i]&&!state.plantKinds[i]&&!state.stackShrub[i]&&!state.stackGround[i])return;
         state.grid[i]=type;
-        state.touched[i]=below?1:0;
+        state.touched[i]=below||onFill?1:0;
         state.owners[i]=state.substrate[i]=state.plantKinds[i]=0;
         state.stackShrub[i]=state.stackGround[i]=0;
+        markEdit(i);changed=true;
       };
       for(let y=cy-off;y<cy-off+b;y++)for(let x=cx-off;x<cx-off+b;x++){
-        if(!isActiveCell(x,y))continue;
+        if(outside(x,y)||!isActiveCell(x,y))continue;
         const i=y*MAP_SIZE+x,owner=state.owners[i];
-        if(!owner){
+        {
           if(paint.erased.has(i))continue;
           if(state.stackShrub[i]||state.stackGround[i]){
             if(paint.layerCleared?.has(i))continue;
             if(state.stackShrub[i])state.stackShrub[i]=0;
             else state.stackGround[i]=0;
-            paint.layerCleared?.add(i);
+            paint.layerCleared.add(i);markEdit(i);
             changed=true;
             continue;
           }
-          restore(i);
-          continue;
+          if(!owner){restore(i);continue;}
         }
         const anchor=owner-1;
+        // A multi-cell trunk must not take its understory with it.
+        let protectedLayer=false;
+        for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){
+          const j=anchor+dy*MAP_SIZE+dx;
+          if(state.owners[j]===owner&&(state.stackGround[j]||state.stackShrub[j]||paint.layerCleared.has(j)))protectedLayer=true;
+        }
+        if(protectedLayer)continue;
         for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){
           const j=anchor+dy*MAP_SIZE+dx;
           if(state.owners[j]===owner)restore(j);
@@ -3807,7 +3916,7 @@
           state.plantKinds[i] = 0;
           state.stackShrub[i] = 0;
           state.stackGround[i] = 0;
-          markTouched(x, y);
+          markTouched(x, y);markEdit(i);
           changed = true;
           continue;
         }
@@ -3815,7 +3924,7 @@
         const type=building&&(x!==cx||y!==cy)?IDX.bare:IDX[state.tool];
         if(!fixedMaterial()&&state.grid[i]===type&&!state.plantKinds[i])continue;
         const previous=TYPE_KEYS[state.grid[i]];
-        if((previous==='bare'&&state.touched[i])||previous==='fresh'||previous==='stream'){
+        if((previous==='bare'&&state.touched[i])||(previous==='grass'&&state.touched[i]&&!state.plantKinds[i])||previous==='fresh'||previous==='stream'){
           state.substrate[i]=state.grid[i]+1;
         }
         if(fixedMaterial()&&b>1)state.owners[i]=cy*MAP_SIZE+cx+1;
@@ -3823,7 +3932,7 @@
         state.plantKinds[i]=plantKind;
         changed=true;
         state.grid[i]=type;
-        normalizeStackAt(i);
+        normalizeStackAt(i);markEdit(i);
       }
     }
     return changed;
@@ -3856,17 +3965,22 @@
     paint = {
       pointerId: e.pointerId,
       last: cell, stamp: null, erased:new Set(), layerCleared:new Set(),
-      changed:false, snapshot: snap,
+      changed:false, snapshot: snap,bounds:{x0:MAP_SIZE,y0:MAP_SIZE,x1:0,y1:0,water:false,coast:false},
     };
+    const start=cell.y*MAP_SIZE+cell.x;
+    paint.removeLand=state.clearing&&!state.plantKinds[start]&&!state.owners[start]&&
+      !state.stackGround[start]&&!state.stackShrub[start]&&
+      (state.grid[start]===IDX.grass||state.grid[start]===IDX.bare);
     paint.changed=applyBrush(cell.x,cell.y);
     preview(cell);
     return true;
   }
 
-  let lastBuildTip=-Infinity;
+  let buildSteps=0;
   function endPaint() {
     if (!paint) return;
-    const { changed, snapshot: snap } = paint;
+    const { changed, snapshot: snap,bounds } = paint;
+    world.clearStroke();
     paint = null;
     if (!changed) {
       if (state.expanding) showToast('要从现有的海岸往海里拖；点空海面不会长地。');
@@ -3881,17 +3995,19 @@
       state.capWarned=true;showToast('这一侧已到地图边缘，其他海岸还可以继续铺土。');
     }
 
-    refreshWorldGrid();
+    refreshWorldGrid(bounds);
     evaluateIsland({ announce: true });
-    if(!visit&&!tourActive&&state.settings.mode!=='quiet'&&performance.now()-lastBuildTip>12000){
-      lastBuildTip=performance.now();
-      const tip=currentLyraHint();
-      if(lyraState.lines[lyraState.index]!==tip)showLyraLines([tip],{replace:true});
+    if(!tourActive&&state.settings.mode==='detailed'&&++buildSteps>=3){
+      buildSteps=0;
+      const target=SPECIES_BY_ID.get(taskTarget);
+      const tip=target&&!state.everHosted.has(target.id)&&target.id!==visit?.id
+        ?'想吸引'+target.name+'的话，'+buildAdvice(target):currentLyraHint();
+      if(tip&&($('lyra-dialogue').hidden||lyraState.lines[lyraState.index]!==tip))showLyraLines([tip],{replace:true});
     }
     if (state.expanding) {
       if (state.activeSize >= MAX_SIZE) noteCapReached();
-    } else if (resized&&!world.walking) {
-      world.fitCameraSize(state.activeSize, false);
+    } else if(resized&&!world.walking){
+      world.updateBuildLimit(state.activeSize);
     }
     updateHeader();
     updateCabin();
@@ -3902,8 +4018,7 @@
   function lyraContext() {
     let plan = null;
     try { plan = state.lastEval ? taskPlan() : null; } catch (_) { plan = null; }
-    const general = raw => window.LyraLibrary?.generalizeHint ? window.LyraLibrary.generalizeHint(raw) : raw;
-    const adviceSpeech = hintSpeech();
+    const adviceSpeech = plan&&!testing?plan.title+'。'+plan.speech:hintSpeech();
     return {
       version: '3.0',
       hosted: state.everHosted.size,
@@ -3927,8 +4042,8 @@
       permits: state.permits,
       materialsUnlocked: state.permits.size,
       currentTask: plan,
-      nextAdviceGeneral: general(adviceSpeech),
-      nextAdvice: general(adviceSpeech),
+      nextAdviceGeneral: adviceSpeech,
+      nextAdvice: adviceSpeech,
       attractionHints,
       speciesAdvice: id => {
         const sp = SPECIES_BY_ID.get(id);
@@ -3945,14 +4060,8 @@
     };
   }
 
-  function currentLyraHint() {
-    const context = lyraContext();
-    try {
-      if (window.LyraVoice?.hint) return window.LyraVoice.hint(context, context.nextAdviceGeneral || hintSpeech());
-      return context.nextAdviceGeneral || hintSpeech();
-    } catch (_) {
-      return hintSpeech();
-    }
+  function currentLyraHint(){
+    return state.settings.mode==='quiet'?'':hintSpeech();
   }
 
   function applyWelcomeCopy() {
@@ -4031,15 +4140,22 @@
     function refreshTopics(suggestions){
       const box=$('chat-topics');
       if(!box)return;
-      const list=(Array.isArray(suggestions)&&suggestions.length?suggestions:(window.LyraLibrary?.suggestions?.(lyraContext())||[])).slice(0,5);
+      const list=(Array.isArray(suggestions)&&suggestions.length?suggestions:['狗獾怎么还没来？',...(window.LyraLibrary?.suggestions?.(lyraContext())||[])]).slice(0,5);
       box.replaceChildren(...list.map(label=>{
         const button=document.createElement('button');
         button.type='button';button.textContent=label;
         return button;
       }));
     }
+    let lastSpecies=null;
     function ask(q){
       if(!q)return;
+      const custom=habitatQuestion(q,lastSpecies);
+      if(custom){
+        lastSpecies=custom.sp;
+        if(!state.everHosted.has(lastSpecies.id)){taskTarget=lastSpecies.id;buildSteps=0;refreshTasks();}
+        say(custom.text);refreshTopics(custom.suggestions);return;
+      }
       const context=lyraContext();
       let result;
       if(window.LyraLibrary?.answer){
@@ -4066,14 +4182,17 @@
   }
 
   function onCanvasPointerDown(e) {
-    if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
-    if(e.button===2||world.walking||photo||(emptyHand&&!state.clearing&&!state.expanding)){
+    if(paint||orbit)return;
+    if(e.pointerType==='mouse'&&![0,1,2].includes(e.button))return;
+    const pan=!world.walking&&!photo&&(e.button===2||e.button===1||e.shiftKey);
+    if(e.button===1&&!pan)return;
+    if(pan||e.button===2||world.walking||photo||(emptyHand&&!state.clearing&&!state.expanding)){
       e.preventDefault();
       const radius=e.pointerType==='touch'?38:22;
       const second=e.button===0&&pendingTap&&e.timeStamp-pendingTap.time<=560&&
         Math.hypot(e.clientX-pendingTap.x,e.clientY-pendingTap.y)<=radius?pendingTap:null;
       clearTap();
-      orbit = { second,click:e.button===0, distance:0, pointerId: e.pointerId, x: e.clientX, y: e.clientY };
+      orbit = { pan,second,click:!pan&&e.button===0, distance:0, pointerId: e.pointerId, x: e.clientX, y: e.clientY };
       world.canvas.setPointerCapture?.(e.pointerId);
       return;
     }
@@ -4099,15 +4218,20 @@
       const dx = e.clientX - orbit.x, dy = e.clientY - orbit.y;
       orbit.distance=Math.max(orbit.distance,Math.hypot(dx,dy));
       if(orbit.click&&orbit.distance<(e.pointerType==="touch"?16:8))return;
-      if(photo)rotatePhoto(dx,dy);else if(world.following||world.indoors)world.walkLook(dx,dy);
+      if(orbit.pan)world.panView(orbit.x,orbit.y,e.clientX,e.clientY);
+      else if(photo)rotatePhoto(dx,dy);else if(world.following||world.indoors)world.walkLook(dx,dy);
       else world.rotate(dx, dy);
       orbit.x = e.clientX; orbit.y = e.clientY;
       return;
     }
     if (paint && e.pointerId === paint.pointerId) {
       const cell = world.pickCell(e.clientX, e.clientY);
-      if (!cell) return;
-      const changed = paintLine(paint.last, cell);
+      const rect=world.canvas.getBoundingClientRect();
+      if(!cell||e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom){
+        paint.last=null;world.setBrush(null,1,false);return;
+      }
+      if(paint.last&&cell.x===paint.last.x&&cell.y===paint.last.y)return;
+      const changed=paint.last?paintLine(paint.last,cell):applyBrush(cell.x,cell.y);
       paint.changed = paint.changed || changed;
       paint.last = cell;
       preview(cell);
@@ -4149,27 +4273,13 @@
       e.preventDefault();
       if(paint)return;
       if(photo)rotatePhoto(0,0,e.deltaY);else if(world.following||world.indoors)world.walkZoom(e.deltaY);
-      else world.zoom(e.deltaY);
+      else world.zoom(e.deltaY,e.clientX,e.clientY);
     }, { passive: false });
   }
 
   // ---------- settings ----------
   function bindSettings() {
-    document.querySelectorAll('.mode-seg button').forEach(btn => {
-      btn.addEventListener('click', () => {
-        state.settings.mode = btn.dataset.mode;
-        closeLyraDialogue();
-        saveSettings();
-        updateCabin();
-      });
-    });
-    document.querySelectorAll('.hint-seg button').forEach(btn => {
-      btn.addEventListener('click', () => {
-        state.settings.hint = btn.dataset.hint;
-        saveSettings();
-        updateCabin();
-      });
-    });
+    document.querySelectorAll('.mode-seg button').forEach(btn=>btn.onclick=()=>switchHints(btn.dataset.mode));
     $('announce-guests').addEventListener('change', () => {
       state.settings.announceGuests = $('announce-guests').checked;
       saveSettings();
@@ -4218,7 +4328,7 @@
       state.licenseSpent = 0;
       state.absent = new Set();
       state.lowStrikes = {};
-      state.behaviors = {};
+      state.behaviors = {};state.weatherGifts={};
       state.revisits = {};
       state.chatHistory = [];
       state.letters = [];
@@ -4248,7 +4358,7 @@
     });
 
 
-    DATA.types.bare.name='土块';
+    DATA.types.grass.name='草地';DATA.types.bare.name='土块';
     initHud();warmJournal();
     initMaterialLibrary();
     initTestPanel();
@@ -4299,6 +4409,7 @@
       if (state.expanding) exitExpandMode({ quiet: true });
       if(!state.clearing&&!constructionView())return;
       state.clearing = !state.clearing;emptyHand=true;
+      if(state.clearing){state.brush=1;renderBrush();}
       renderRack();
       renderClear();
       renderToolOptions();
@@ -4343,7 +4454,7 @@
       if(inside){
         syncView();
         showLyraLines(['想看看岛上的动物吗？点书架就能翻图鉴，点墙上的地图还能查看上海的观测记录。'],{replace:true,force:true});
-        $('hint-pill').textContent='WASD 走动 · 点击 Lyra 聊天 · 从门口走出';
+        updateHintText();
       }else{
         syncView();
         world.canvas.style.cursor='';
@@ -4565,7 +4676,7 @@
 
     function showEntryGreeting() {
       const context = lyraContext();
-      const line = window.LyraVoice?.entryGreeting?.(context) || (
+      const line = state.lastEval?currentLyraHint():window.LyraVoice?.entryGreeting?.(context) || (
         testing
           ? (visit ? visitHint(SPECIES_BY_ID.get(visit.id)) : loaded ? '已接着上次的测试岛。点「推荐目标」查看下一步。' : '测试岛会独立保存。先用 5×5 淡水笔刷在空草地上点一下，再沿岸留下草甸。')
           : requestSample
