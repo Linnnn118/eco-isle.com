@@ -33,7 +33,7 @@
   let active,previousFocus,observationSet,selectedPoint,showAll,lastPhoto;
   let fromWall=false;
   const discovered=new Set();
-  const testIsland=!!window.isleCopy||new URLSearchParams(location.search).get('dev')==='1';
+  const testIsland=new URLSearchParams(location.search).get('dev')==='1';
   try{
     for(const id of testIsland?[]:JSON.parse(localStorage.getItem('shanghai-wildlife-discoveries')||'[]')){
       if(byId.has(id))discovered.add(id);

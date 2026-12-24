@@ -741,10 +741,8 @@
   const SAVE_STAMP_KEY = replay?"eco-journey-stamp":slotKey?slotKey+'-saved-at':'tide3-3d-saved-at';
 
   // ---------- persistence ----------
-  // A file opened for a demonstration lives only in this document.
-  const copyStore=window.isleCopy?new Map([[SAVE_KEY,window.isleCopy]]):null;
-  function safeGet(key) { if(copyStore)return copyStore.get(key); try { return localStorage.getItem(key); } catch (_) { return null; } }
-  function safeSet(key, value) { if(copyStore){copyStore.set(key,value);return true} if(testing)return true; try { localStorage.setItem(key, value); return true; } catch (_) { return false; } }
+  function safeGet(key) { try { return localStorage.getItem(key); } catch (_) { return null; } }
+  function safeSet(key, value) { if(testing)return true; try { localStorage.setItem(key, value); return true; } catch (_) { return false; } }
 
   function loadSettings() {
     try {
@@ -905,7 +903,6 @@
 
   function markSaved() {
     lastSaveAt = Date.now();
-    if(copyStore)return;
     try { localStorage.setItem(SAVE_STAMP_KEY, String(lastSaveAt)); } catch (_) { /* private mode */ }
   }
 
@@ -988,10 +985,10 @@
     if (status) {
       status.classList.toggle('is-error', !ok);
       status.classList.toggle('is-saved', ok);
-      status.textContent = copyStore?'临时岛 · 刷新或关闭前请导出存档':ok ? '已保存到本机（' + formatSavedAt(lastSaveAt) + '）' : '保存失败：请检查浏览器是否允许本地存储';
+      status.textContent = ok ? '已保存到本机（' + formatSavedAt(lastSaveAt) + '）' : '保存失败：请检查浏览器是否允许本地存储';
     }
     if (!ok) showToast('保存失败：请检查浏览器是否允许本地存储。', 4200);
-    else if (!$('pause-dialog')?.open) showToast(copyStore?'已临时保存，离开前请导出。':'已保存到本机。', 2200);
+    else if (!$('pause-dialog')?.open) showToast('已保存到本机。', 2200);
     updatePausePanel();
     return ok;
   }
@@ -4306,40 +4303,7 @@
     if (skipOpening) document.documentElement.dataset.skipOpening = 'true';
     const loaded = (testing||!skipOpening)&&loadIsland();
     pendingTitleWelcome = !loaded && !requestSample && startupGate;
-    if(copyStore&&!loaded){alert('这份存档无法读取，将返回原岛标题。');location.reload();return}
-    let queuedChoice=copyStore?false:null;
-    const picker=$('copy-file');
-    $('open-copy').hidden=!!copyStore||replay;
-    $('open-copy').onclick=()=>picker.click();
-    picker.onchange=async()=>{
-      const file=picker.files[0];picker.value='';
-      if(!file)return;
-      try{
-        if(file.size>4000000)throw Error();
-        const raw=await file.text(),p=JSON.parse(raw);
-        if(p.size!==MAP_SIZE||!Array.isArray(p.grid)||p.grid.length!==MAP_SIZE**2||
-           !p.grid.every(k=>Number.isInteger(k)&&TYPE_KEYS[k])||
-           !Array.isArray(p.touched)||p.touched.length!==p.grid.length||
-           !Array.isArray(p.everHosted)||!p.everHosted.every(id=>SPECIES_BY_ID.has(id)))throw Error();
-        if(!startupGate)return;
-        sessionStorage.setItem('eco-isle-open-once',raw);
-        location.reload();
-      }catch{alert('无法打开。请选择游戏导出的 JSON 存档，并允许浏览器临时存储。')}
-    };
-    if(copyStore){
-      $('pause-title-return').textContent='退出临时岛并回到标题';
-      $('pause-save').textContent='临时保存';
-      $('pause-save-state').textContent='临时岛 · 刷新或关闭前请导出存档';
-    }
-    $('export-island').onclick=()=>{
-      if(!saveIsland())return showToast('保存失败，请重试');
-      const raw=safeGet(SAVE_KEY);
-      if(!raw)return;
-      const a=document.createElement('a');
-      a.href=URL.createObjectURL(new Blob([raw],{type:'application/json'}));
-      a.download='小岛栖遇记-'+state.everHosted.size+'种-'+Date.now()+'.json';
-      a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
-    };
+    let queuedChoice=null;
     if(startupGate){
       const summary=$('save-summary'),resume=$('continue-game'),fresh=$('new-game');
       resume.disabled=!loaded;
@@ -4775,7 +4739,6 @@
       }else if(loaded)titleNew.textContent='独立新旅程';
       const titleSummary = $('save-summary');
       titleContinue.disabled = !loaded;
-      if(copyStore)titleNew.hidden=true;
       titleSummary.textContent = loaded
         ? `本机存档 · 已记录 ${state.everHosted.size} / 47 种`
         : '尚无存档 · 从新游戏开始';

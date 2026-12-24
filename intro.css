@@ -71,17 +71,17 @@ html[data-skip-opening] #title-menu { display: none !important; }
 #title-menu[hidden] {display:none!important}
 #isle-title {
   position:fixed;top:4vh;left:0;right:0;pointer-events:none;
-  text-align:center;color:#23594d;
-  font:700 clamp(24px,min(7.2vh,10vw),84px)/1.16 var(--island-hand,"KaiTi",cursive);
-  text-shadow:0 .04em #fff8db,0 .085em #d4b97e,0 .12em .24em #335b4833;
+  text-align:center;color:#28594e;
+  font:400 clamp(24px,min(7.2vh,10vw),84px)/1.16 var(--island-hand,"KaiTi",cursive);
+  text-shadow:none;
 }
-#isle-title b {display:inline-block;margin:0 .065em;transform:rotate(-5deg);-webkit-text-stroke:.018em}
-#isle-title b:nth-child(even) {transform:translateY(-.07em) rotate(5deg);color:#38735c}
-#isle-title b:nth-child(3) {color:#ad632e;transform:rotate(-2deg)}
+#isle-title b {display:inline-block;margin:0 .065em;transform:rotate(-3deg)}
+#isle-title b:nth-child(even) {transform:translateY(-.07em) rotate(3deg);color:#396551}
+#isle-title b:nth-child(3) {transform:rotate(-2deg)}
 #isle-title span {
   display:flex;align-items:center;justify-content:center;gap:1em;
-  margin-top:.55em;color:#80542b;font:600 .27em/1 Georgia,serif;
-  text-transform:uppercase;letter-spacing:.45em;text-shadow:0 1px #fff9e6;
+  margin-top:.55em;color:#867347;font:600 .27em/1 Georgia,serif;
+  text-transform:uppercase;letter-spacing:.45em;text-shadow:none;
 }
 #isle-title span::before,#isle-title span::after {
   content:"";width:3.5em;height:1px;background:linear-gradient(90deg,transparent,#af925b)
