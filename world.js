@@ -83,7 +83,15 @@
   let sea, seaUniform;
 
   let treeRoot, customRoot, animalRoot, cabinRoot, waterRoot, animalDecorRoot;
-  const groveCenters=[];
+  const groveCenters=[],plantBodies=new Map();
+  function indexPlant(site,r){
+    const i=Math.floor(site.x/CELL+currentSize/2),j=Math.floor(site.z/CELL+currentSize/2);
+    for(let x=i-1;x<=i+1;x++)for(let y=j-1;y<=j+1;y++){
+      const k=y*currentSize+x;
+      if(!plantBodies.has(k))plantBodies.set(k,[]);
+      plantBodies.get(k).push([site.x,site.z,r*r]);
+    }
+  }
   const perches=new Map();
   const magpieNests=new Map();
   let swallowNestMounts = new Set();
@@ -109,11 +117,14 @@
 
     roomReturn={walking,x:walk.x,z:walk.z,yaw:walk.yaw,pitch:walk.pitch};
     walking=true;
-    const p=cabinModel.group.localToWorld(new T.Vector3(0,0,1.8));
+    const p=cabinModel.group.localToWorld(new T.Vector3(0,0,.65));
     if(!onFoot){
       Object.assign(walk,{x:p.x,z:p.z,yaw:cabinGroup.rotation.y,pitch:-.12});
-      walk.keys.clear();
+    }else{
+      walk.x=p.x;walk.z=p.z;
     }
+    walk.keys.clear();
+    lyraActor?.summonInside?.(currentNight);
     window.dispatchEvent(new CustomEvent('cabin-crossing',{detail:true}));
     marker.visible=false;
     camera.fov=onFoot?62:71;
@@ -125,6 +136,7 @@
     treeRoot.visible=customRoot.visible=animalDecorRoot.visible=true;
     const old=roomReturn;
     roomReturn=null;
+    lyraActor?.releaseFromPlayer?.(currentNight);
     if(!onFoot){
       Object.assign(walk,{x:old.x,z:old.z,yaw:old.yaw,pitch:old.pitch});
       walk.keys.clear();
@@ -684,11 +696,12 @@
         if(currentGrid[j]===currentGrid[site.cell])cellTreeSite[j]=si;
       }
     }
-    groveCenters.length=0;
+    groveCenters.length=0;plantBodies.clear();
+    for(const site of canopyShrubSites)indexPlant(site,.23);
     const shade=terrainGeo.attributes.shade,step=worldWidth/SEGMENTS;
     shade.array.fill(0);
     for(const site of canopyTreeSites){
-      groveCenters.push([site.x,site.z]);
+      groveCenters.push([site.x,site.z]);indexPlant(site,site.old?.47:.37);
       const cx=site.x/step+SEGMENTS/2,cz=site.z/step+SEGMENTS/2,r=2.45/step;
       for(let j=Math.max(0,Math.ceil(cz-r));j<=Math.min(SEGMENTS,cz+r);j++)
         for(let i=Math.max(0,Math.ceil(cx-r));i<=Math.min(SEGMENTS,cx+r);i++){
@@ -1850,12 +1863,13 @@
     // metres). A coiled pose occupies only part of its extended length. The old
     // gecko x2 / wrap-snake 0.55 m overrides made small species monsters.
     const scale=(id==="SHW031"?1.96:1.32)*oldLength*(item.pose==='coil'?.42:1)/Math.max(.001,base);
+    const uniform=model.scale.x===1&&model.scale.y===1&&model.scale.z===1&&model.position.lengthSq()===0;
     model.name=id;
     model.scale.setScalar(scale);
     model.updateMatrixWorld(true);
     // Measure only the animal itself. Mate/throat helpers are attached *after*
     // this step so an invisible prop can never inflate baseLift, crown or clearance.
-    const box2 = new T.Box3().setFromObject(model, true);
+    const box2=uniform?new T.Box3(box.min.clone().multiplyScalar(scale),box.max.clone().multiplyScalar(scale)):new T.Box3().setFromObject(model,true);
     model.userData.clearance=Math.max(.055,Math.hypot(Math.max(-box2.min.x,box2.max.x),Math.max(-box2.min.z,box2.max.z)));
     model.userData.crown=box2.max.y;
     model.userData.boxMinX=box2.min.x;
@@ -3565,7 +3579,8 @@
         }
         if(!animatedWhenStill.includes(item.id)&&stillModes.includes(mode)){
           model.position.copy(d.freezeHome);model.rotation.set(0,item.yaw||0,0);
-          if(item.id!=='SHW031'&&(mode==='hide'||mode==='hibernate'))model.position.y-=.03;
+          if(d.resetSnake)d.resetSnake();
+          else if(item.id!=='SHW031'&&(mode==='hide'||mode==='hibernate'))model.position.y-=.03;
           return;
         }
         if(item.id==='SHW035'&&mode!=='swim'){
@@ -3931,7 +3946,7 @@
   // First-person wheel zoom is optical (FOV), so the player stays put and
   // only the visible field of view changes.
   function walkZoom(delta) {
-    if (!walking || !camera) return;
+    if (!walking || !camera || roomReturn) return;
     if(following&&!roomReturn){boom=T.MathUtils.clamp(boom+Math.sign(delta),-1,3);updateWalkCamera();return}
     const factor = Math.exp(T.MathUtils.clamp(delta / 110, -1, 1) * .19);
     const fov = T.MathUtils.clamp(camera.fov * factor, 32, 80);
@@ -4218,7 +4233,7 @@
     for (let r = 0; r < currentSize && !best; r++) {
       for (let y = Math.floor(ty - r); y <= ty + r && !best; y++) {
         for (let x = Math.floor(tx - r); x <= tx + r && !best; x++) {
-          if (!walkableCell(x, y)) continue;
+          if (!openGround(x, y)) continue;
           if (Math.abs(x - tx) <= r && Math.abs(y - ty) <= r) best = { x, y };
         }
       }
@@ -4229,7 +4244,27 @@
     return { x: wx, z: wz };
   }
 
+  // A fixed interior view kept strictly inside the room. It frames the whole
+  // back wall (bookshelf and map) while keeping the player at a natural size;
+  // the camera never drifts out through the door or walls.
+  const ROOM_VIEW = { position: [-2.45, 2.82, 1.95], target: [.15, .95, -1.2], fov: 72 };
+  const roomCameraPosition = new T.Vector3(), roomCameraTarget = new T.Vector3();
+  function applyRoomCamera() {
+    if (!cabinModel) return;
+    const group = cabinModel.group;
+    roomCameraPosition.fromArray(ROOM_VIEW.position);
+    roomCameraTarget.fromArray(ROOM_VIEW.target);
+    group.localToWorld(roomCameraPosition);
+    group.localToWorld(roomCameraTarget);
+    camera.position.copy(roomCameraPosition);
+    camera.lookAt(roomCameraTarget);
+    if (Math.abs(camera.fov - ROOM_VIEW.fov) > .01) {
+      camera.fov = ROOM_VIEW.fov;
+      camera.updateProjectionMatrix();
+    }
+  }
   function updateWalkCamera() {
+    if (roomReturn) { applyRoomCamera(); return; }
     if(walking&&!following&&!roomReturn)return applyCamera();
     if (!walking) return;
     camera.rotation.order = 'YXZ';
@@ -4263,51 +4298,84 @@
     route=[];
     window.dispatchEvent(new CustomEvent('guide-end',{detail:reason}));
   }
-  function openGround(x,y){
-    if(!walkableCell(x,y)||lyraSolid.has(typeKeys[currentGrid[y*currentSize+x]]))return false;
-    if(!cabinModel)return true;
-    const c=cellCenter(x,y), p=cabinModel.group.worldToLocal(new T.Vector3(c.x,0,c.z));
-    return Math.abs(p.x)>3.5||Math.abs(p.z)>2.85;
-  }
-  function navigate(x,y){
-    cancelGuide();
-    const n=currentSize, start=Math.floor(walk.z/CELL+n/2)*n+Math.floor(walk.x/CELL+n/2);
-    if(!walking||roomReturn||!openGround(x,y))return false;
-    const end=y*n+x, prev=new Int32Array(n*n).fill(-1), queue=[start];
-    prev[start]=start;
-    for(let i=0;i<queue.length&&prev[end]<0;i++){
-      const k=queue[i], u=k%n,v=Math.floor(k/n);
-      for(const [a,b] of [[u+1,v],[u-1,v],[u,v+1],[u,v-1]]){
-        const j=b*n+a;
-        if(prev[j]===-1&&openGround(a,b)){prev[j]=k;queue.push(j)}
-      }
+
+  // Use the same footprint for steering, route visibility and manual movement.
+  const plantPassage=new Set(['oldtree','mixed','broadleaf','shrub','bamboo']);
+  function playerFree(x,z){
+    const cell=v=>Math.floor(v/CELL+currentSize/2);
+    for(const u of [cell(x-.24),cell(x+.24)])for(const v of [cell(z-.24),cell(z+.24)]){
+      const kind=typeKeys[currentGrid[v*currentSize+u]];
+      if(!walkableCell(u,v)||(lyraSolid.has(kind)&&!plantPassage.has(kind)))return false;
     }
-    if(prev[end]<0)return false;
-    for(let k=end;k!==start;k=prev[k])route.push(cellCenter(k%n,Math.floor(k/n)));
-    if(start===end)route.push(cellCenter(x,y));
-    // Skip grid elbows where a straight segment clears every crossed tile.
-    const freeLine=(a,b)=>{
-      const cell=v=>Math.floor(v/CELL+n/2);
-      const count=Math.ceil(Math.hypot(a.x-b.x,a.z-b.z)*4/CELL);
-      let px=cell(a.x),pz=cell(a.z);
-      for(let i=1;i<=count;i++){
-        const tx=cell(a.x+(b.x-a.x)*i/count),tz=cell(a.z+(b.z-a.z)*i/count);
-        if(!openGround(tx,tz)||(px!==tx&&pz!==tz&&(!openGround(px,tz)||!openGround(tx,pz))))return false;
-        px=tx;pz=tz;
+    if(cabinSeed.set){
+      const p=inStudio({x,z});
+      if(Math.abs(p.x)<3.36&&Math.abs(p.z)<2.79||
+         p.x>.13&&p.x<2.9&&p.z>3.09&&p.z<5.93)return false;
+    }
+    return !plantBodies.get(cell(z)*currentSize+cell(x))?.some(([u,v,r2])=>(x-u)**2+(z-v)**2<r2);
+  }
+  function openGround(x,y){
+    const p=cellCenter(x,y);
+    return playerFree(p.x,p.z);
+  }
+  function clearSegment(a,b){
+    const dx=b.x-a.x,dz=b.z-a.z,n=Math.max(1,Math.ceil(Math.hypot(dx,dz)/.12));
+    for(let i=1;i<=n;i++)if(!playerFree(a.x+dx*i/n,a.z+dz*i/n))return false;
+    return true;
+  }
+  function landing(x,y){
+    const p=cellCenter(x,y);
+    if(playerFree(p.x,p.z))return p;
+    if(!plantPassage.has(typeKeys[currentGrid[y*currentSize+x]]))return null;
+    let best=null,dist=Infinity;
+    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
+      const q={x:p.x+i*CELL/2,z:p.z+j*CELL/2},d=Math.hypot(q.x-walk.x,q.z-walk.z);
+      if(d<dist&&playerFree(q.x,q.z)){best=q;dist=d}
+    }
+    return best;
+  }
+  function navigate(x,y,fine=false){
+    const goal=landing(x,y);
+    if(!walking||roomReturn||!goal)return false;
+    const step=fine?CELL/2:CELL,n=fine?currentSize*2+1:currentSize;
+    const toGrid=a=>Math.round(a/step+(n-1)/2);
+    const start=toGrid(walk.z)*n+toGrid(walk.x);
+    const end=toGrid(goal.z)*n+toGrid(goal.x),path=[];
+    if(clearSegment(walk,goal))path.push(goal);
+    else{
+      if(start===end)return !fine&&navigate(x,y,true);
+      const prev=new Int32Array(n*n).fill(-1),cost=new Float64Array(n*n).fill(Infinity);
+      const invalid=new Set();
+      const points=new Map([[start,walk]]),front=new Map([[start,0]]);
+      cost[start]=0;
+      while(front.size){
+        let k,best=Infinity;
+        for(const [j,f] of front)if(f<best){best=f;k=j}
+        if(k===end)break;
+        front.delete(k);
+        const p=points.get(k);
+        for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++){
+          const u=k%n+dx,v=Math.floor(k/n)+dz,j=v*n+u;
+          if(u<0||v<0||u>=n||v>=n||cost[j]<=cost[k]||invalid.has(j))continue;
+          const q=points.get(j)||(j===end?goal:fine?{x:(u-currentSize)*step,z:(v-currentSize)*step}:cellCenter(u,v));
+          if(!points.has(j)&&!playerFree(q.x,q.z)){invalid.add(j);continue}
+          const g=cost[k]+Math.hypot(q.x-p.x,q.z-p.z);
+          if(g>=cost[j]||!clearSegment(p,q))continue;
+          points.set(j,q);prev[j]=k;cost[j]=g;
+          front.set(j,g+Math.hypot(goal.x-q.x,goal.z-q.z));
+        }
       }
-      return true;
-    };
-    // Remove collinear intermediate cells so the walker never pauses on a straight path.
-    route=route.filter((p,i,a)=>!i||i===a.length-1||!((a[i-1].x===p.x&&a[i+1].x===p.x)||(a[i-1].z===p.z&&a[i+1].z===p.z)));
-    let from=walk;
-    const path=[];
-    for(let i=route.length-1;i>=0;){
-      let j=i;
-      while(j>0&&freeLine(from,route[j-1]))j--;
-      path.push(route[j]);from=route[j];i=j-1;
+      if(prev[end]<0)return !fine&&navigate(x,y,true);
+      const raw=[];
+      for(let k=end;k!==start;k=prev[k])raw.push(points.get(k));
+      for(let i=raw.length-1;i>=0;){
+        const from=path.at(-1)||walk;
+        let j=0;
+        while(j<i&&!clearSegment(from,raw[j]))j++;
+        path.push(raw[j]);i=j-1;
+      }
     }
     route=path.reverse();
-    walk.yaw=Math.atan2(walk.x-route[0].x,walk.z-route[0].z);
     walk.keys.clear();updateWalkCamera();
     return true;
   }
@@ -4328,7 +4396,7 @@
     const target = typeof force === 'boolean' ? force : !walking;
     if (target === walking) return walking;
     if (target) {
-      const start = startAt && Number.isFinite(startAt.x) && Number.isFinite(startAt.z)
+      const start = startAt && Number.isFinite(startAt.x) && Number.isFinite(startAt.z) && (roomReturn||playerFree(startAt.x,startAt.z))
         ? startAt
         : walkStart();
       if (!start) return false;
@@ -4354,7 +4422,7 @@
   }
 
   function walkLook(dx, dy) {
-    if (!walking)return;
+    if (!walking || roomReturn)return;
     if(route.length)cancelGuide();
     walk.yaw -= dx * .0042;
     walk.pitch=T.MathUtils.clamp(walk.pitch-dy*.0042,-.54,-.27);
@@ -4363,7 +4431,11 @@
 
   function stepWalk(dt) {
     if (!walking || !dt) return;
-    if(document.querySelector('dialog[open]')){walk.keys.clear();return}
+    const active = document.activeElement;
+    if (active && active.matches && active.matches('input, textarea, select, [contenteditable="true"]')) {
+      walk.keys.clear(); return;
+    }
+    if(document.querySelector('dialog[open]:not(#lyra-chat)')){walk.keys.clear();return}
     const local=(x,z)=>cabinModel.group.worldToLocal(new T.Vector3(x,0,z));
     if(cabinModel){
       const p=local(walk.x,walk.z);
@@ -4377,13 +4449,13 @@
       const point=route[route.length-1], x=point.x-walk.x,z=point.z-walk.z;
       const d=Math.hypot(x,z), step=Math.min(dt*4.5,d);
       if(d>.001){
-        const goal=route[0],dx=walk.x-goal.x,dz=walk.z-goal.z;
-        if(Math.hypot(dx,dz)>.15){
-          const turn=Math.atan2(dx,dz)-walk.yaw;
-          const delta=Math.atan2(Math.sin(turn),Math.cos(turn));
-          walk.yaw+=T.MathUtils.clamp(delta*(1-Math.exp(-dt*5)),-dt*1.25,dt*1.25);
-        }
-        walk.x+=step*x/d;walk.z+=step*z/d;
+        const turn=Math.atan2(-x,-z)-walk.yaw;
+        const delta=Math.atan2(Math.sin(turn),Math.cos(turn));
+        walk.yaw+=T.MathUtils.clamp(delta,-dt*5.6,dt*5.6);
+        if(Math.abs(delta)>.45){updateWalkCamera();return}
+        const nx=walk.x+step*x/d,nz=walk.z+step*z/d;
+        if(!playerFree(nx,nz)){cancelGuide('blocked');return}
+        walk.x=nx;walk.z=nz;
       }
       if(d<=step){if(route.length===1)cancelGuide("arrived");else route.pop()}
       updateWalkCamera();return;
@@ -4424,7 +4496,7 @@
         if(passage(p)&&p.z>=2.5&&p.z<3.9)return true;
         if(Math.abs(p.x)<3.36&&Math.abs(p.z)<2.67)return false;
       }
-      return walkableCell(cx(x),cx(z));
+      return playerFree(x,z);
     };
     if(outside(nx,walk.z))walk.x=nx;
     if(outside(walk.x,nz))walk.z=nz;
@@ -4572,6 +4644,7 @@
     // A blocked step cannot rotate the entire animal on planted feet.
     if(last && (grounded||d.source.surface==='mud') && last.distanceToSquared(p)<1e-10)
       body.rotation.y=oldYaw;
+    if(body.userData.fitSnake&&mode!=='swim'&&!d.mountedVertically)body.userData.fitSnake();
     (body.userData.lastSafe??=new T.Vector3()).copy(p);
     occupied.push({p,r});
   }
@@ -4871,10 +4944,33 @@
     };
   }
 
+  let resumeFrames=0,shadersReady=false;
+  const framesInFlight=[];
+  function gpuBusy(){
+    if(!framesInFlight.length)return false;
+    const gl=renderer.getContext();
+    while(framesInFlight.length){
+      if(gl.clientWaitSync(framesInFlight[0],0,0)===gl.TIMEOUT_EXPIRED)break;
+      gl.deleteSync(framesInFlight.shift());
+    }
+    return framesInFlight.length>=2;
+  }
   function frame(now) {
     requestAnimationFrame(frame);
     const dt = Math.min(.05, (now - clockLast) / 1000 || 0);
     clockLast = now;
+    if(!shadersReady||(!window.__islandSkipIntro&&document.getElementById('title-menu')?.hidden===false))return;
+    // Keep the last island frame behind modal pages. Only the fitting room needs a live preview.
+    // The modeless Lyra chat sheet is intentionally not in this list: the island stays live.
+    if(document.getElementById('closet')?.open){
+      elapsed+=dt;
+      window.Wardrobe?.frame(elapsed,false,false);
+      return;
+    }
+    if(document.querySelector('#lyra-help[open],#welcome[open],#field-journal[open],#material-library[open],#wildlife-atlas[open],#pause-dialog[open],#cabin-dialog[open],#caretaker-wall[open],#observation-island[open]'))return;
+    if(resumeFrames>0){resumeFrames--;return}
+    // Keep UI events responsive when the GPU is still drawing the previous island frames.
+    if(gpuBusy()){clockLast-=dt*1000;return}
     // Paused QA/photo mode: keep rendering and camera control, freeze simulation
     // time so animals, weather and walking stay exactly where they were.
     if (paused) { renderer.render(scene, camera); return; }
@@ -4955,6 +5051,9 @@
     try{
       window.Wardrobe?.frame(elapsed,walking,roomReturn);
       renderer.render(scene,camera);
+      const gl=renderer.getContext();
+      const fence=gl.fenceSync?.(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+      if(fence)framesInFlight.push(fence);
     }
     finally{if(isolate)exhibit.visible=true}
   }
@@ -4988,7 +5087,8 @@
     pickPlane = new T.Plane(new T.Vector3(0, 1, 0), 0);
     window.addEventListener('resize', resize);
     window.addEventListener('keydown', e => {
-      if (!walking || document.querySelector('dialog[open]')) return;
+      if (e.target instanceof HTMLElement && e.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (!walking || document.querySelector('dialog[open]:not(#lyra-chat)')) return;
       const k = e.key.toLowerCase();
       const map = { arrowup: 'w', arrowdown: 's', arrowleft: 'a', arrowright: 'd' };
       const key = map[k] || k;
@@ -5010,11 +5110,25 @@
     requestAnimationFrame(frame);
     const mapTarget=new T.WebGLRenderTarget(360,360);
     mapTarget.texture.colorSpace=renderer.outputColorSpace;
-    const mapPixels=new Uint8Array(360*360*4);
+    const mapPixels=new Uint8Array(360*360*4);let mapVersion=0;
     let portraitRenderer;
     return {
       canvas,
-      navigate,follow,cancelGuide,
+      prepareScene(){
+        if(!renderer.compileAsync){shadersReady=true;return}
+        const complete=()=>{shadersReady=true};
+        // Some helpers expose a non-rendering material property. Warm only renderable meshes.
+        const batch=new T.Group(),seen=new Set();
+        scene.traverseVisible(o=>{
+          if(!o.isMesh||!o.material?.isMaterial||seen.has(o.material))return;
+          seen.add(o.material);batch.children.push(o);
+        });
+        try{renderer.compileAsync(batch,camera,scene).then(complete,complete)}
+        catch(e){complete();console.warn('Shader warmup skipped',e)}
+        setTimeout(complete,3500);
+      },
+      get shadersReady(){return shadersReady},
+      resumeAfterMenu(){resumeFrames=2},navigate,follow,cancelGuide,
       get buildZoom(){return !following||roomReturn||boom===0},
       get following(){return walking&&following&&!roomReturn},
       get guiding(){return !!route.length},
@@ -5024,6 +5138,7 @@
         return total;
       },
       wardrobeSite(){return {...cabinSeed,openGround,heightAt,cellCenter,size:currentSize,cell:CELL}},
+      roomFloorY(){return cabinGroup?cabinGroup.position.y:.012},
       portrait(id,screen,reduced){
         const model=animals.get(id);
         if(!model)return null;
@@ -5107,13 +5222,37 @@
         const hidden=[marker,animalRoot,animalDecorRoot,lightsGroup,behaviorLightsGroup,forecast.precipitation].filter(Boolean);
         const before=hidden.map(m=>m.visible);hidden.forEach(m=>m.visible=false);
         const pixels=mapPixels;
-        renderer.setRenderTarget(target);renderer.render(scene,cam);
-        renderer.readRenderTargetPixels(target,0,0,size,size,pixels);
-        renderer.setRenderTarget(null);scene.fog=fog;
-        hidden.forEach((m,i)=>m.visible=before[i]);
-        const im=ctx.createImageData(size,size);
-        for(let y=0;y<size;y++)im.data.set(pixels.subarray((359-y)*1440,(360-y)*1440),y*1440);
-        ctx.putImageData(im,0,0);
+        const version=++mapVersion,gl=renderer.getContext();
+        const put=()=>{
+          const im=ctx.createImageData(size,size);
+          for(let y=0;y<size;y++)im.data.set(pixels.subarray((359-y)*1440,(360-y)*1440),y*1440);
+          ctx.putImageData(im,0,0);
+        };
+        try{
+          renderer.setRenderTarget(target);renderer.render(scene,cam);
+          if(!gl.fenceSync){renderer.readRenderTargetPixels(target,0,0,size,size,pixels);put();return}
+          // Read the minimap only after the GPU has finished the transfer.
+          const buffer=gl.createBuffer();
+          gl.bindBuffer(gl.PIXEL_PACK_BUFFER,buffer);
+          gl.bufferData(gl.PIXEL_PACK_BUFFER,pixels.byteLength,gl.STREAM_READ);
+          gl.readPixels(0,0,size,size,gl.RGBA,gl.UNSIGNED_BYTE,0);
+          gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null);
+          const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush();
+          function finish(){
+            const status=gl.clientWaitSync(fence,0,0);
+            if(version===mapVersion&&status===gl.TIMEOUT_EXPIRED){requestAnimationFrame(finish);return}
+            if(version===mapVersion&&status!==gl.WAIT_FAILED){
+              gl.bindBuffer(gl.PIXEL_PACK_BUFFER,buffer);
+              gl.getBufferSubData(gl.PIXEL_PACK_BUFFER,0,pixels);
+              gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null);put();
+            }
+            gl.deleteSync(fence);gl.deleteBuffer(buffer);
+          }
+          requestAnimationFrame(finish);
+        }finally{
+          renderer.setRenderTarget(null);scene.fog=fog;
+          hidden.forEach((m,i)=>m.visible=before[i]);
+        }
       },
       get visitorPosition(){
         const guest=animals.get(visitorId);
@@ -5137,20 +5276,24 @@
           const x=m.position.x+Math.sin(a)*dist,z=m.position.z+Math.cos(a)*dist;
           if(heightAt(x,z)<=SEA_LEVEL)continue;
           const ci=Math.floor(x/CELL+currentSize/2),cj=Math.floor(z/CELL+currentSize/2);
-          if(!walkableCell(ci,cj))continue;
+          if(!playerFree(x,z))continue;
           if(!clearWalk(new T.Vector3(x,0,z),new T.Vector3(x,0,z),clearance+.06))continue;
           stand={x,z};break;
         }
         if(!stand){
-          const nx=normal?.x??0,nz=normal?.z??1;
-          stand={x:m.position.x+nx*dist,z:m.position.z+nz*dist};
+          for(let radius=.6;radius<=12&&!stand;radius+=.4)for(const a of candidates){
+            const x=m.position.x+Math.sin(a)*radius,z=m.position.z+Math.cos(a)*radius;
+            if(playerFree(x,z)){stand={x,z};break}
+          }
+          if(!stand)return false;
         }
         if(!walking)toggleWalking(true,stand);
         walk.x=stand.x;walk.z=stand.z;walk.keys.clear();
         walk.yaw=Math.atan2(walk.x-center.x,walk.z-center.z);
         follow(true);return true;
       },
-      sightings,weathersFor,currentBehavior,canWalk:walkableCell,
+      sightings,weathersFor,currentBehavior,canWalk:(x,y)=>!!landing(x,y),playerFree,
+      animalDistance(id){const m=animals.get(id);return m?.visible?Math.hypot(m.position.x-walk.x,m.position.z-walk.z):Infinity},
       get player(){return {x:walk.x,z:walk.z,yaw:walk.yaw}},
       get lyra(){return lyraActor;},
       greetLyra(){if(!lyraActor||!lyraActor.greet())return false;lyraGreetAt=elapsed;return true;},

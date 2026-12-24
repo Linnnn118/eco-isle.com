@@ -6,9 +6,16 @@
     audio??=new Context();
     if(audio.state==='suspended')audio.resume().catch(()=>{});
   }
-  for(const event of ['pointerdown','keydown'])window.addEventListener(event,unlock,{capture:true,once:true});
+  for(const event of ['pointerdown','keydown'])window.addEventListener(event,unlock,{capture:true});
   window.islandSound=kind=>{
-    if(!audio||audio.state!=='running')return;
+    if(!audio)return;
+    if(audio.state!=='running'){
+      if(['journal','gift','buy','paper'].includes(kind)){
+        const at=performance.now();
+        audio.resume().then(()=>{if(audio.state==='running'&&performance.now()-at<900)window.islandSound(kind)}).catch(()=>{});
+      }
+      return;
+    }
     if(window.islandMusic)window.islandMusic.duck(kind);
     const t=audio.currentTime;
     // Filtered noise with overlapping short attacks for dry, irregular strokes.

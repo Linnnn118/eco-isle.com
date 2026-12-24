@@ -85,5 +85,59 @@ body #play #journal-btn,body #journal-btn .journal-cover,body #journal-btn .jour
 #closet #fitting canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;background:transparent}
 #closet #fitting .spin-note{z-index:1}
 
-#gift-icons button.gift-new{position:relative;background:#ffe3a1}
-#gift-icons .gift-new::after{content:'';position:absolute;right:0;top:0;width:7px;height:7px;border:1px solid ivory;border-radius:50%;background:#dc5035}
+
+
+
+.bookmarks .has-parcel,#closet .has-parcel,#closet .received{position:relative}
+.bookmarks .has-parcel::after,#closet .has-parcel::after{content:"";position:absolute;right:3px;top:3px;background:#d84629;border:2px solid #fff7dd;border-radius:50%;width:10px;height:10px;box-shadow:0 1px 4px #71392955}
+#closet .bookmarks .has-parcel::after,.bookmarks .has-parcel::after{top:-4px;right:-3px;width:13px;height:13px}
+
+#closet .received::after{content:"已领";position:absolute;right:5px;top:4px;padding:1px 3px;font-size:11px;transform:rotate(-10deg);border:1px solid #ae4c38;border-radius:3px;color:#ae4c38}
+.dress-spark{pointer-events:none;position:absolute;inset:18% 12% 30%;background:radial-gradient(ellipse, #fffbcb7a, transparent 70%);animation:dress-glow .78s both}
+.dress-spark::after{content:"✦　✧　　　✧　✦";display:block;text-align:center;font-size:clamp(18px,2vw,34px);color:#ffec88;text-shadow:0 0 8px #fff}
+@keyframes dress-glow{0%{opacity:0;transform:translateY(24%) scale(.65)}35%{opacity:1}100%{opacity:0;transform:translateY(-18%) scale(1.1)}}
+#lyra-help{box-sizing:border-box;max-height:96dvh;overflow:auto;scrollbar-width:none;width:min(94vw,570px);padding:clamp(12px,3vh,26px);line-height:1.4}
+#lyra-help::-webkit-scrollbar,#outfits::-webkit-scrollbar{display:none}
+#outfits{scrollbar-width:none}
+#lyra-help h2{margin:0 0 12px;font-size:20px}
+#lyra-help #help-x{position:absolute;right:12px;top:10px;font:22px/1 sans-serif;background:none;color:#365b47;padding:5px}
+#lyra-help p:empty,#directions li[hidden]{display:none}
+.help-line,#advice,#help-hint,#help-pages{display:flex;align-items:center;gap:6px}
+#lyra-help button[aria-pressed]{padding:6px 12px}
+#lyra-help button[aria-pressed=false],#lyra-help #help-pages button{background:#eee7d4;color:#325642}
+#help-pages{margin:12px 0;background:#f7efd8;border-radius:12px;min-height:95px}
+#directions{margin:0;flex:1}
+#directions li{display:block;border:0;margin:0}
+#directions kbd{display:block;margin-bottom:5px}
+#lyra-help #ask-now{margin-right:8px}
+#lyra-help #suggestion{font-size:14px}
+#lyra-help .hint-options{font-size:14px}
+#closet .dress-row{gap:5px;flex-wrap:wrap}
+@media(max-height:680px){#closet #outfits{padding:10px}#closet #dress-items button{min-height:40px;padding:4px}#closet #dress-tip,#closet .dress-row,#closet #dress-tabs{margin:4px 0}}
+
+#visit-mail div{white-space:pre-line;line-height:1.55}
+#closet #dress-items{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+#closet #dress-items button{display:grid;grid-template-columns:clamp(15px,1.7vw,30px) minmax(0,1fr) auto;gap:7px;align-items:center;padding:8px;min-width:0;min-height:58px;font-size:clamp(12px,1vw,16px);color:#344b38;background:#fffcef;border:1px solid #d9d3b7}
+#closet #dress-items i{grid-row:auto;width:100%;height:auto;aspect-ratio:1;box-sizing:border-box}
+#closet #dress-items small{display:block;font-size:11px;margin-top:4px;line-height:1.3;overflow-wrap:anywhere}
+#closet #dress-items strong{position:static;white-space:nowrap;font-size:12px;letter-spacing:1px;padding:3px 4px;color:#536d52;border:1px solid currentColor;border-radius:4px;transform:rotate(-5deg)}
+#closet #dress-items [data-status=received] strong{color:#b54a34;border:3px double}
+#closet #dress-items [data-status=pending]{background:#fff1c4;border-color:#c0833a}
+#closet #dress-items [data-status=pending] strong{color:white;background:#be472c;border-color:#be472c}
+#closet #dress-items [data-status=locked]{background:#e4e0d5;color:#746f64;border-style:dashed}
+#closet #dress-items [data-status=locked] i{filter:grayscale(.85);opacity:.5}
+#closet #dress-items [data-status=locked] strong{color:#817967;border:0}
+#closet #dress-items button[aria-pressed=true]{box-shadow:inset 0 0 0 2px #43755c;background:#e4eed5}
+@media(max-width:950px){#closet #dress-items{grid-template-columns:1fr}}
+@media(max-height:760px){#closet #dress-items button{min-height:42px;padding:4px}#closet #dress-tabs,#closet .dress-row,#closet #dress-tip{margin:4px 0}}
+
+#letter-preview{position:absolute;top:calc(100% + 7px);left:0;width:min(282px,72vw);max-height:28vh;overflow:auto;scrollbar-width:none;z-index:8;border:1px solid #d7ba83;border-radius:12px;padding:10px 13px;background:#fffae9fa;color:#234d43;font:14px/1.6 var(--font);box-shadow:0 6px 18px #173a3240;white-space:pre-line;transform-origin:left top}
+#letter-preview div+div{margin-top:6px;border-top:1px dashed #d7ba83;padding-top:6px}
+#island-head:has(#letter-preview:not([hidden])) #first-tasks{visibility:hidden}
+#closet #dress-save.claiming{background:#a2492c}
+#lyra-help{width:min(94vw,900px);max-height:94dvh}
+#help-pages{display:block;min-height:0;padding:8px 14px}
+#directions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:22px}
+#directions li{padding:7px 0;border-bottom:1px solid #d7c6a47a;font-size:13px}
+#directions kbd{margin-bottom:2px}
+@media(max-width:680px){#directions{grid-template-columns:1fr}}

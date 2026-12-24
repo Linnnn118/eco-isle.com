@@ -1,0 +1,9 @@
+# Personal play saves and local QA artifacts must never be published.
+local-[0-9]*
+island-[0-9]*
+pre-replay-*
+测试岛-*
+save-backups/
+local-islands/
+island-upload/
+_qa/

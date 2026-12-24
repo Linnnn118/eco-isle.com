@@ -3,7 +3,7 @@ window.drawJournalAnimal=(i,found)=>{
   canvas.className="pencil-animal";
   canvas.width=320;
   canvas.height=220;
-  const c=canvas.getContext('2d');
+  const c=canvas.getContext('2d',{willReadFrequently:true});
   if(!c)return canvas;
   c.scale(2,2);
   let seed=1931+379*i;
@@ -48,24 +48,88 @@ window.drawJournalAnimal=(i,found)=>{
     oval(57,84,12,6,cream);oval(90,84,10,6,cream);
     oval(103,63,25,20,body,-.15);
     oval(120,70,16,10,cream);eye(111,60);oval(132,67,4,3,ink,0,false);
-    if(i===2)line([[94,54],[103,48],[119,57]],cream,5);
+    if(i===2){line([[84,54],[101,49],[124,60]],cream,6);line([[90,61],[111,60],[124,67]],ink,6);eye(111,60)}
+    if(i===1){oval(95,45,7,7,body);oval(89,77,14,5,cream,0,false)}
+    if(i===0)for(let j=0;j<9;j++)line([[31+j*7,48+j%3*5],[27+j*7,39+j%3*5]],cream,2);
   }else if(i<25){
-    const wader=[6,7,8].includes(i), swift=[17,18].includes(i),long=[11,13,14].includes(i);
-    const y=wader?55:65;
-    if(!swift)for(const x of [76,91]){
-      line([[x,y+13],[x-2,85],[x+7,89]],ink,wader?2:2.8);
+    // Guidebook plumage, indexed in the same order as the species list.
+    const dark=found?'#242d38':'#525b56',white=found?'#fffaf0':'#dce1da',
+      rust=found?'#c45e32':'#888c84',gold=found?'#f4bd38':'#c5ccc1',
+      blue=found?'#4287a3':'#778983',navy=found?'#233e64':'#5e6865';
+    const grey=found?'#798995':'#89938d';
+    const feather=(x,y,a,b,color,angle=0)=>oval(x,y,a,b,color,angle,false);
+    const marks=(x,y,n,step,color)=>{for(let j=0;j<n;j++)line([[x+j*step,y],[x+j*step+2,y+3],[x+j*step+5,y]],color,1.8)};
+    if(i>=6&&i<=8){
+      const y=[43,61,53][i-6],head=i===8?body:rust;
+      for(const x of [72,89])line([[x,y+10],[x-4,78],[x-2,94],[x+9,94]],ink,2.4);
+      path([[51,y-7],[17,y+2],[56,y+10]],i===6?dark:body);
+      oval(72,y,38,18,white,-.08);
+      feather(93,y,17,14,head);
+      if(i===8)feather(81,62,19,10,dark);
+      oval(67,y-4,29,12,body,-.11);
+      for(let j=0;j<3;j++)marks(47+j*4,y-11+j*5,4,8,ink);
+      if(i===6){line([[96,42],[102,25]],rust,14);feather(41,43,7,4,white)}
+      const h=y-(i===6?18:12);
+      oval(105,h,14,13,head);
+      line([[98,h-4],[110,h-7],[116,h-5]],white,2.6);
+      eye(110,h);
+      if(i===6){line([[119,h],[153,h-3]],ink,3);line([[119,h],[137,h-2]],rust,2)}
+      if(i===7)path([[118,h],[137,h+3],[118,h+4]],dark);
+      if(i===8)line([[119,h+2],[140,h+6],[149,h+14]],dark,3.3);
+    }else if(i===17||i===18){
+      path([[65,53],[8,20],[34,55],[8,89],[69,71]],navy);
+      path([[83,58],[49,8],[95,34],[108,62]],navy);
+      oval(78,60,39,14,cream,-.08);
+      feather(79,55,37,9,navy,-.05);
+      if(i===18){feather(50,56,10,7,rust);marks(78,65,4,6,ink)}
+      path([[61,56],[33,102],[75,81],[92,60]],navy);
+      oval(112,51,16,13,navy);feather(119,58,10,6,i===17?rust:cream);
+      if(i===17)feather(120,45,7,4,rust);else line([[98,47],[98,56]],rust,5);
+      path([[128,48],[143,51],[127,54]],dark);eye(116,49);
+    }else if(i===9){
+      line([[131,9],[122,97]],body,10);
+      path([[68,65],[40,95],[82,78]],dark);
+      oval(81,60,21,34,dark,.45);
+      feather(86,64,13,24,white,.36);feather(70,81,11,7,rust);
+      oval(70,56,14,24,dark,.55);feather(72,49,10,13,white,.35);
+      for(let j=0;j<3;j++)line([[54+j*4,64+j*3],[61+j*4,61+j*3]],white,2.3);
+      oval(100,29,19,16,dark);feather(100,31,16,10,white);feather(86,22,8,5,rust);
+      line([[91,33],[100,36],[106,43]],dark,3);eye(106,27);
+      path([[117,23],[135,30],[117,31]],ink);
+      for(const h of [62,73])line([[97,h],[119,h-3],[125,h+1]],ink,3);
+    }else{
+      const back=found?['#826451','#708493',0,0,0,0,'#f3c432','#b45224','#a35636','#7aa4c7','#213d49','#84934d','#b18950',0,0,'#879541','#373941','#b27735','#26242b','#806e68','#905436'][i-4]:body;
+      const long=[4,5,11,13,14].includes(i),small=[15,19].includes(i),cx=long?89:75,hy=small?42:39,hx=cx+23;
+      const bib=[10,15].includes(i)?gold:i===22||i===20?dark:white;
+      const face=[11,13,14,15,19,20,22].includes(i)?dark:i===12?grey:back;
+      if(i===16)for(let x of [78,91])line([[x,100],[x+6,29]],body,2);
+      for(const x of [cx-3,cx+10])line([[x,73],[x-2,89],[x+5,90]],ink,2.4);
+      path([[cx-15,52],[long?9:23,long?87:72],[long?21:27,long?93:79],[cx+4,69]],i===14?navy:back);
+      if(i===11){line([[64,63],[42,79],[15,87],[6,97]],rust,5);line([[65,64],[53,86],[25,100]],rust,4)}
+      if(i===13||i===14)line([[22,86],[60,68]],i===13?white:blue,4);
+      if(i===4||i===5)for(let j=0;j<4;j++)line([[20+j*9,82-j*4],[26+j*9,87-j*4]],white,2);
+      oval(cx,62,small?28:34,small?22:21,back,-.28);
+      feather(cx+6,67,small?22:27,15,bib,-.3);
+      if(i===4||i===5)for(let j=0;j<(i===4?3:5);j++)line([[cx,60+j*4],[cx+13,63+j*4],[cx+21,59+j*4]],ink,i===4?3:1.4);
+      if(i===15)line([[cx+19,51],[cx+13,66],[cx+6,79]],dark,7);
+      if(i===23)feather(cx+3,68,11,12,rust);
+      if(i===21||i===24)for(let j=0;j<3;j++)marks(cx-5+j%2*5,59+j*7,3,8,i===21?ink:dark);
+      oval(cx-9,57,small?18:24,11,[10,12,14].includes(i)?dark:i===15?grey:back,-.36);
+      if([12,14,15,20].includes(i))feather(cx-4,55,11,5,white,-.4);
+      if(i===21)for(let j=0;j<2;j++)marks(cx-24,54+j*5,4,7,dark);
+      if(i===24)line([[cx-24,58],[cx-8,51],[cx+1,53]],rust,4);
+      if(i===11||i===20)path([[hx-13,hy-6],[hx-(i===11?25:4),hy-30],[hx+5,hy-12],[hx+9,hy-23],[hx+15,hy-7]],face);
+      oval(hx,hy,small?19:18,17,face);
+      if(i===15||i===19)feather(hx-5,hy+4,10,8,white,-.3);
+      if(i===19)feather(hx-10,hy-5,10,9,white);
+      if(i===10||i===12)line([[hx-15,hy-3],[hx+4,hy-1],[hx+16,hy]],dark,i===12?8:5);
+      if([4,5,16,24].includes(i))line([[hx-10,hy-6],[hx+4,hy-9],[hx+13,hy-7]],i===4?gold:cream,3);
+      if(i===11||i===22||i===5)feather(hx+6,hy-1,8,8,i===11?blue:gold);
+      const bill=i===10?rust:[20,22].includes(i)?gold:ink;
+      path([[hx+16,hy-3],[hx+(i===16?41:32),hy+2],[hx+16,hy+5]],bill);
+      if(i===12)line([[hx+30,hy+2],[hx+29,hy+7]],ink,3);
+      eye(hx+6,hy-1);
     }
-    path([[66,y-6],[22,long?86:y+11],[49,y+14],[76,y+10]],body);
-    if(swift)path([[74,65],[38,18],[100,44],[124,55],[87,74]],body);
-    oval(78,y,33,20,body,-.15);
-    oval(75,y+8,23,11,cream,-.16,false);
-    oval(73,y-1,23,10,body,-.23);
-    oval(106,y-16,19,18,body);
-    path([[121,y-19],[wader?151:138,y-12],[119,y-10]],found?'#d99e4d':cream);
-    if([9,13,19,20].includes(i))path([[95,y-30],[99,y-43],[109,y-31]],body);
-    eye(111,y-18);
-    if(i%3===0)line([[63,y-3],[71,y-1],[81,y-3]],cream,2.4);
-    if(i===10||i===21)for(let k=0;k<4;k++)oval(80+k*5,y+9-(k%2)*3,1.8,2.3,ink,0,false);
   }else if(i<32||i>=45){
     const frog=i>=45;
     if(!frog)line([[72,69],[45,73],[26,63],[13,70]],ink,8),line([[72,69],[45,73],[26,63],[13,70]],i===29&&found?'#6e9fc2':body,5);
@@ -79,13 +143,28 @@ window.drawJournalAnimal=(i,found)=>{
     if(frog)oval(109,48,10,10,body);
     eye(115,frog?49:61);
     line([[116,73],[126,74],[132,70]],ink,1.5);
+    if(i===25||i===26||i===46)for(const x of [62,96])for(let j=0;j<3;j++)oval(x+j*5,86+j%2*4,2.6,2.6,cream);
+    if(i===26||i===45)for(let j=0;j<14;j++)oval(52+j*3,59+(j*11)%17,2,2,ink,0,false);
+    if(i===27)line([[54,72],[37,80],[13,78],[4,64]],body,4);
+    if([28,29,31].includes(i)){line([[44,69],[81,67],[109,63]],ink,4);line([[44,65],[81,63],[109,60]],cream,2)}
+    if(i===45)oval(96,58,10,4,cream,-.45);
     if(i%2===0)for(let k=0;k<4;k++)oval(55+k*12,65-(k%2)*3,2.3,2.1,cream,0,false);
   }else{
     const curl=i%3!==1;
     const points=curl?[[32,77],[54,88],[99,88],[120,75],[104,66],[65,65],[53,73],[63,79],[94,78],[119,64],[120,53]]:[[22,80],[46,64],[67,65],[89,78],[114,70],[120,56]];
     line(points,ink,14);line(points,body,10);
     points.slice(2,-1).forEach(([x,y],k)=>{if(k%2===0)oval(x,y,3,3,cream,0,false);});
-    oval(122,49,17,13,body,-.15);eye(126,46);
+    if(i===44)path([[108,65],[98,42],[140,46],[134,59]],body);
+    else oval(122,49,17,13,body,-.15);
+    if(i===33)line([[115,65],[126,64]],found?'#e68435':cream,6);
+    if(i===37){for(let j=0;j<3;j++)line([[109,43+j*5],[119,43+j*5]],ink,2);line([[114,43],[114,53]],ink,2)}
+    if(i===39)line([[112,56],[126,46]],ink,4);
+    if(i===38||i===42)line(points,cream,i===38?2.8:1);
+    if([34,36,37,40,41,44].includes(i))for(let j=1;j<points.length;j++){
+      const [x,y]=points[j-1],[u,v]=points[j],a=Math.atan2(v-y,u-x);
+      for(let k=1;k<=2;k++)oval(x+(u-x)*k/3,y+(v-y)*k/3,i===36?2:3,5,found&&[34,40].includes(i)?'#e06541':ink,a,false);
+    }
+    eye(126,46);
     line([[137,52],[145,53],[150,50]],found?'#c97765':ink,1.5);
   }
   c.save();

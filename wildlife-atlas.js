@@ -226,7 +226,7 @@
     window.bindAnimalJump?.(dialog.querySelector('#atlas-jump'),id);
     const media=WILDLIFE_MEDIA[id]||{};
     renderCategories(animal.group);
-    speciesList.replaceChildren(...groups.get(animal.group).filter(species=>fromWall||discovered.has(species.id)).map(species=>{
+    speciesList.replaceChildren(...groups.get(animal.group).filter(species=>fromWall||discovered.has(species.id)).sort((a,b)=>Number(discovered.has(b.id))-Number(discovered.has(a.id))).map(species=>{
       const button=listButton('',species.id===id,()=>show(species.id,true));
       const thumb=document.createElement('img');
       thumb.alt='';
@@ -296,7 +296,7 @@
     previousFocus?.focus({preventScroll:true});
   });
   window.openWildlifeAtlas=async (id,source)=>{
-    fromWall=source==='wall';
+    fromWall=source==='wall'||source==='journal';
     if(!byId.has(id)||(!fromWall&&!discovered.has(id)))return;
     if(typeof WILDLIFE_MEDIA==='undefined'||typeof WILDLIFE_OBSERVATIONS==='undefined'){
       const original=close.lastChild?.textContent;
@@ -327,7 +327,7 @@
       if(document.pointerLockElement)document.exitPointerLock();
       dialog.showModal();
       close.focus();
-      if(fromWall&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+      if(source==='wall'&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
         dialog.animate([
           {clipPath:'inset(22% 34% 22% 34%)',transform:'perspective(1100px) rotateY(-12deg)'},
           {clipPath:'inset(0)',transform:'none'}

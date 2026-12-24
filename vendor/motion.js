@@ -161,6 +161,36 @@
         directions[j+axis]=basis.dot(axes[axis]);
       }
     }
+    // Resolve terrain contact after the island has applied collision corrections.
+    // Both crawlers of the brook snake share the same undistorted rest mesh.
+    model.userData.resetSnake=()=>{
+      position.array.set(rest);normals.array.set(restNormals);
+      position.needsUpdate=normals.needsUpdate=true;
+    };
+    const lift=new Float32Array(ringCount+1);
+    const bottom=new Uint32Array(ringCount+1);
+    model.userData.fitSnake=()=>{
+      const p=model.position,c=Math.cos(model.rotation.y),s=Math.sin(model.rotation.y),a=position.array;
+      lift.fill(0);
+      let moved=false;
+      // Sample the lowest vertex of each cross-section instead of every triangle.
+      bottom.fill(0xffffffff);
+      for(let i=0;i<rings.length;i+=3){
+        const k=rings[i];
+        if(bottom[k]===0xffffffff||a[i*3+1]<a[bottom[k]*3+1])bottom[k]=i;
+      }
+      for(const i of bottom){
+        if(i===0xffffffff)continue;
+        const j=i*3,x=a[j]*scale,z=a[j+2]*scale;
+        const gap=(ground(p.x+x*c+z*s,p.z-x*s+z*c)+.0015-p.y)/scale-a[j+1];
+        if(gap>lift[rings[i]]){lift[rings[i]]=gap;moved=true}
+      }
+      if(!moved)return;
+      for(let i=1;i<=ringCount;i++)lift[i]=Math.max(lift[i],lift[i-1]-.025);
+      for(let i=ringCount;i>0;i--)lift[i-1]=Math.max(lift[i-1],lift[i]-.025);
+      for(let i=0;i<rings.length;i++)a[i*3+1]+=lift[rings[i]];
+      position.needsUpdate=true;
+    };
     const surface=heightSampler(origin,item,ground);
     const travel=tracks(origin,item.surface,waterDistance,creek,
       item.surface==='rock'||item.surface==='brook'?.60:item.surface==='mud'?.46:.69,false);

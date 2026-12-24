@@ -21,6 +21,8 @@
     if(!cards.length)return;
     active=(index+cards.length)%cards.length;
     const current=cards[active];
+    const art=current.querySelector('.wall-cover-art');
+    if(!art.firstChild&&typeof drawJournalAnimal==='function')art.append(drawJournalAnimal(Number(current.dataset.artIndex),true));
     current.classList.toggle('flip-left',shelf.getBoundingClientRect().right-current.getBoundingClientRect().left<145);
     cards.forEach((card,cardIndex)=>card.classList.toggle('is-open',cardIndex===active));
     caption.textContent=cards[active].dataset.caption;
@@ -67,7 +69,7 @@
     cover.setAttribute('aria-hidden','true');
     const art=document.createElement('span');
     art.className='wall-cover-art';
-    if(typeof drawJournalAnimal==='function')art.append(drawJournalAnimal(index,true));
+    card.dataset.artIndex=index;
     const name=document.createElement('span');
     name.className='wall-cover-name';
     name.textContent=animal.name;

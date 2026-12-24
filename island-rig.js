@@ -1,9 +1,15 @@
 window.IslandRig=(()=>{
   const T=THREE;
+  // The scanned head reads too wide and vertically flat. Reshape the portrait
+  // mesh in bind space, and reuse the same scale for the procedural hair/hats.
+  // The boy's scan is a little wider than the girl's, so he gets a slightly
+  // stronger squeeze instead of the same one.
+  const HEAD_SCALE_X=.88,HEAD_SCALE_X_BOY=.82,HEAD_SCALE_Y=1.12,HEAD_PIVOT_Y=24,HEAD_CENTER_X=.6;
   // Paint in bind space so patterns travel with the skinned surface.
   // Relax the scanned surface once, before skinning. Use smaller steps on
   // the silhouette and let the old recessed mouth close into the cheek plane.
   function finishSurface(geo,portrait,girl){
+    const headX=girl?HEAD_SCALE_X:HEAD_SCALE_X_BOY;
     const pos=geo.attributes.position,src=pos.array,idx=geo.index.array;
     const links=Array.from({length:pos.count},()=>[]);
     for(let i=0;i<idx.length;i+=3){
@@ -38,14 +44,23 @@ window.IslandRig=(()=>{
         src[i*3+2]+=mask[i]*(surface-pos.getZ(i));
       }
       for(let i=0;i<4;i++)relax(src,.42,true);
+      for(let i=0;i<pos.count;i++){
+        const x=src[3*i],y=src[3*i+1];
+        src[3*i]=HEAD_CENTER_X+(x-HEAD_CENTER_X)*headX;
+        src[3*i+1]=HEAD_PIVOT_Y+(y-HEAD_PIVOT_Y)*HEAD_SCALE_Y;
+      }
     }
     pos.needsUpdate=true;geo.computeVertexNormals();
     const normals=geo.attributes.normal.array;
     relax(normals,.34);if(portrait)relax(normals,.6,true);
     geo.normalizeNormals();
   }
-  const paint=`
+  const paint=headX=>`
     vec3 p=bindP;
+    if(part==5){
+      p.x=${HEAD_CENTER_X.toFixed(4)}+(bindP.x-${HEAD_CENTER_X.toFixed(4)})/${headX.toFixed(4)};
+      p.y=${HEAD_PIVOT_Y.toFixed(4)}+(bindP.y-${HEAD_PIVOT_Y.toFixed(4)})/${HEAD_SCALE_Y.toFixed(4)};
+    }
     float x=p.x-.6,y=p.y,z=p.z,a=abs(x);
     vec3 skin=vec3(1.,.605,.359),cream=vec3(1.,.88,.63),ink=vec3(.041,.016,.012);
     vec3 hair=girl?vec3(.185,.061,.026):vec3(.054,.026,.019);
@@ -290,6 +305,8 @@ window.IslandRig=(()=>{
 
   function build(model,extras){
     const girl=model.name==='Fern',root=new T.Group(),scale=3.91/102.4;
+    const headX=girl?HEAD_SCALE_X:HEAD_SCALE_X_BOY;
+    const headPivotY=1.955+HEAD_PIVOT_Y*scale;
     root.add(model);model.scale.setScalar(scale);model.position.set(-.6*scale,1.955,0);
     const uniforms={wind:{value:0},knit:{value:false},skirt:{value:false},vest:{value:false},girl:{value:girl},smile:{value:0},wink:{value:0},hat:{value:new T.Color()},cloth:{value:new T.Color()},leather:{value:new T.Color()}};
     const bones={},parts=['LegR','LegL','SleeveR','SleeveL','Body','Portrait','Jacket','Back'];
@@ -311,7 +328,7 @@ window.IslandRig=(()=>{
           vec2 e=vec2(abs(position.x-(girl?.78:.94))-(girl?4.65:4.53),position.y-(girl?30.05:27.66));
           objectNormal=mix(objectNormal,normalize(vec3((position.x-.6)*.09,0.,1.)),wink*(1.-smoothstep(2.4,3.3,length(e))));
         }`);
-        s.fragmentShader='varying vec3 bindP;uniform bool skirt,knit,vest,girl;uniform int part;uniform float wink,smile;uniform vec3 cloth,hat,leather;\n'+s.fragmentShader.replace('#include <color_fragment>',paint);
+        s.fragmentShader='varying vec3 bindP;uniform bool skirt,knit,vest,girl;uniform int part;uniform float wink,smile;uniform vec3 cloth,hat,leather;\n'+s.fragmentShader.replace('#include <color_fragment>',paint(headX));
       };
     });
     function attach(id,joint,height,depth,size){
@@ -320,15 +337,33 @@ window.IslandRig=(()=>{
       for(const child of g.children)child.position.addScaledVector(c,-1/size);
       g.position.set(0,height,depth);
       if(id==='daisy'){g.position.x+=girl?.28:.24;g.rotation.y=.53;g.rotation.x=-.38}
-      if(id==='round'||id==='sun'){g.position.x+=girl?.005:.013;g.rotation.z=.056}
+      if(id==='daisyHat'){g.rotation.y=.62;g.rotation.x=-.34}
+      if(id==='round'||id==='sun'){g.position.x+=girl?.005:.013;g.rotation.z=.056;g.scale.x*=headX/HEAD_SCALE_X}
       if(id==='scope')g.rotation.x=-.07;
       if(id==='sail')g.rotation.x=-.28;
       root.add(g);bones[joint].o.attach(g);
+      if(id==='daisy'||id==='daisyHat'||id==='twigHat'){
+        // The scan/hair/hat surface is irregular, so seat the flower and sprout
+        // by their centres in character space and keep them clear of the crown.
+        const target=id==='daisy'
+          ?(girl?[.36,3.64,.32]:[.36,3.62,.30])
+          :id==='daisyHat'
+            ?(girl?[.22,3.84,.45]:[.22,3.74,.45])
+            :(girl?[0,4.04,0]:[0,4.05,0]);
+        root.updateMatrixWorld(true);
+        const p=root.localToWorld(new T.Vector3(...target));
+        g.parent.worldToLocal(p);g.position.copy(p);
+      }
     }
+    if(extras.daisy)extras.daisyHat=extras.daisy.clone(true);
+    if(extras.twig)extras.twigHat=extras.twig.clone(true);
     for(const id of ['round','sun'])attach(id,'Head',girl?3.115:3.027,girl?.217:.215,.68);
-    attach('daisy','Head',girl?3.535:3.49,girl?.357:.381,.77);attach('twig','Head',3.84,-.04,.82);
+    attach('daisy','Head',girl?3.58:3.62,girl?.28:.26,.92);
+    attach('daisyHat','Head',girl?3.90:3.85,.12,1.0);
+    attach('twig','Head',3.84,-.04,.82);
+    attach('twigHat','Head',4.05,0,.82);
     attach('berry','Chest',2.40,.023,.82);attach('fern','Chest',2.04,.068,.84);
-    attach('sail','Chest',2.26,girl?.281:.34,.83);attach('scope','Chest',girl?2.19:2.125,girl?.287:.352,girl?.78:.88);
+    attach('sail','Chest',2.26,girl?.38:.34,.83);attach('scope','Chest',girl?2.19:2.125,girl?.287:.352,girl?.78:.88);
     const optics=extras.scope,opticsRest=optics.quaternion.clone();
     const opticsHome=optics.position.clone();
     const outward=new T.Vector3(0,0,1).applyQuaternion(opticsRest).multiplyScalar(optics.scale.z);
@@ -376,8 +411,62 @@ window.IslandRig=(()=>{
       const leaf=new T.Mesh(new T.SphereGeometry(1,16,10),new T.MeshStandardMaterial({color:0xffe6ab}));
       leaf.scale.set(.024,.064,.015);leaf.position.copy(pin.position);leaf.position.x+=side*.039;leaf.position.y+=.054;leaf.rotation.z=-side*.72;hats.add(leaf);
     }
-    hats.scale.y=.85;hats.position.y=.48;
+    hats.scale.set(headX,.85*HEAD_SCALE_Y,1);
+    hats.position.y=.48*HEAD_SCALE_Y+headPivotY*(1-HEAD_SCALE_Y);
     bones.Head.o.attach(hats);
+    // The scanned portrait includes the original cap. Fill its cut plane with separate hair.
+    const hairTop=new T.Group();root.add(hairTop);
+    const hairMat=new T.MeshStandardMaterial({roughness:.84,side:T.DoubleSide});
+    hairMat.color.setRGB(...(girl?[.185,.061,.026]:[.054,.026,.019]));
+    hairMat.onBeforeCompile=shader=>{
+      shader.vertexShader='varying vec3 strandPos;varying vec2 strandUv;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nstrandPos=position;strandUv=uv;');
+      shader.fragmentShader='varying vec3 strandPos;varying vec2 strandUv;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+        float flow=sin(strandUv.y*15.+sin(strandUv.y*7.)*2.);
+        float coarse=sin(strandUv.x*6.28318*54.+flow*1.6);
+        float fine=sin(strandUv.x*6.28318*141.+strandUv.y*29.+flow);
+        float separation=smoothstep(-.18,.86,coarse)*.052+smoothstep(.18,.94,fine)*.028;
+        float g=fract(sin(dot(floor(strandPos*157.),vec3(12.99,78.23,32.31)))*43758.54)-.5;
+        diffuseColor.rgb=diffuseColor.rgb*(.94+separation*1.7+.018*g)+vec3(.006,.0035,.002);`);
+    };
+    // A tapered lock reads as a bundle of strands instead of a round clump.
+    const lockGeometry=new T.SphereGeometry(1,18,14);
+    {
+      const sharp=lockGeometry.attributes.position;
+      for(let i=0;i<sharp.count;i++){
+        const y=sharp.getY(i),taper=y<0?.12+.88*Math.pow(1+y,.62):1;
+        sharp.setX(i,sharp.getX(i)*taper);
+        sharp.setZ(i,sharp.getZ(i)*taper);
+      }
+      lockGeometry.computeVertexNormals();
+    }
+    const cy=girl?3.18:3.22,rx=girl?.578:.553,rz=girl?.559:.528;
+    // Continue the tilted hairline as one curved surface, with swept ridges narrowing at the part.
+    const rows=Array.from({length:49},(_,j)=>{
+      const t=j/48,lat=t*Math.PI/2;
+      return [cy+Math.sin(lat)*(girl?.432:.507),rx*Math.cos(lat),rz*Math.cos(lat),-.037];
+    });
+    rows.unshift([cy-.074,rx*.91,rz*.92,-.037]);
+    const crownMesh=sew(hairTop,rows,hairMat,(x,y,z,a,j)=>{
+      const t=Math.max(0,(j-1)/48),s=Math.sin(t*Math.PI/2),rim=1-s;
+      const wave=a+(girl?.65:-.49)*s+.085*Math.sin(a*4+t*5);
+      const relief=(.012*Math.cos(wave*13)+.005*Math.cos(wave*25)+.013*Math.sin(wave*6))*(1-t);
+      const tilt=(girl?.145:.094)*x+(girl?.39:.144)*(z+.037);
+      return [x*(1+relief)-.052*s,y+rim*tilt+relief+.018*Math.sin(7*a)*rim,z*(1+relief)];
+    },144);
+    crownMesh.castShadow=crownMesh.receiveShadow=true;
+    for(let j=-10;j<=10;j++){
+      const a=j*.155,x=Math.sin(a)*rx,z=Math.cos(a)*rz;
+      const lock=new T.Mesh(lockGeometry,hairMat);
+      const fall=.112+.042*Math.cos(2.1*j);
+      lock.scale.set(girl?.052:.061,fall,girl?.036:.043);
+      lock.position.set(x*.955,cy+.035+(girl?.145:.094)*x+(girl?.39:.144)*z,z*.955-.035);
+      lock.rotation.order='YXZ';lock.rotation.y=a;
+      lock.rotation.x=-.30;lock.rotation.z=(j<(girl?1:-2)?-.84:.82)+.17*Math.sin(j*1.7);
+      lock.castShadow=lock.receiveShadow=true;hairTop.add(lock);
+    }
+    hairTop.scale.set(headX,HEAD_SCALE_Y,1);
+    hairTop.position.y=headPivotY*(1-HEAD_SCALE_Y);
+    hairTop.visible=false;bones.Head.o.attach(hairTop);
     const kilt=extras.pleat;root.add(kilt);
     const folds=(x,y,z,a)=>{const r=1+(.046*Math.cos(18*a)+.012*Math.sin(36*a))*(1.94-y);return [x*r,y,z*r]};
     sew(kilt,[[.783,.68,.667],[.82,.684,.67],[1.15,.593,.57],[1.55,.49,.465],[1.829,.41,.418],[1.91,.398,.396]],0x355e56,folds,180);
@@ -531,7 +620,7 @@ window.IslandRig=(()=>{
     const plantAim=new T.Quaternion().setFromRotationMatrix(
       new T.Matrix4().makeBasis(plantAxis,plantAcross,new T.Vector3().crossVectors(plantAxis,plantAcross)));
     let phase=0,motion=0,previous=0;
-    function pose(t,distance,u,job,preview){
+    function pose(t,distance,u,job,preview,joy=0){
       const dt=Math.min(.12,Math.max(.001,t-previous));previous=t;
       motion+=(Math.min(1,distance/dt/2.5)-motion)*(1-Math.exp(-dt*14));
       phase+=Math.min(distance,.35)*3.55;
@@ -549,7 +638,7 @@ window.IslandRig=(()=>{
       const lift=grip*(.84+.33*Math.sin(3.14*smooth(u,0,.35))- .52*stroke+.31*scoop)*(planting?1.14:1);
       const pat=planting?Math.max(0,Math.sin(Math.PI*3*T.MathUtils.clamp((u-.16)/.6,0,1)))**2*(1-smooth(u,.8,.95)):0;
       const breath=Math.sin(t*2.4),wave=window.photoPose?.pose==='wave'?1:preview?smooth(Math.cos(t*.84),.15,.79):0;
-      uniforms.smile.value=wave*.84+(.085+.072*breath+.19*Math.max(0,Math.sin(t*1.55))**6)*(1-grip);
+      uniforms.smile.value=joy*.84+(1-joy)*wave*.84+(.085+.072*breath+.19*Math.max(0,Math.sin(t*1.55))**6)*(1-grip);
       const breeze=Math.sin(t*1.74)+.35*Math.sin(t*2.37+1.3);
       uniforms.wind.value=breeze;
       if(optics.visible){
@@ -586,10 +675,10 @@ window.IslandRig=(()=>{
         turn('Foot'+k,.15*walk-.36*bend-.345*stroke-.25*crouch);
         turn('Toe'+k,-.18*bend);
         turn('Shoulder'+k,0,0,s*(.008+.045*work));
-        const greeting=s<0?wave:0;
+        const greeting=joy>0?joy:s<0?wave:0;
         const cap=caps[s>0?1:0];
         cap.scale.copy(cap.userData.rest).multiplyScalar(.78+.22*Math.max(greeting,grip,.55*motion));
-        turn('Arm'+k,.36*walk-(s>0?lift+(kilt.visible?.23*stroke:.10*stroke):.49*work+.17*scoop+.24*pat)-.94*greeting,0,s*(.018+(kilt.visible?.065+.22*grip:0)+.009*breath+(s>0?(planting?.11:.26)*grip-.09*stroke:.46*greeting+.22*stroke)));
+        turn('Arm'+k,.36*walk-(s>0?lift+(kilt.visible?.23*stroke:.10*stroke):.49*work+.17*scoop+.24*pat)-.94*greeting,0,s*(.018+joy*.75+(kilt.visible?.065+.22*grip:0)+.009*breath+(s>0?(planting?.11:.26)*grip-.09*stroke:.46*greeting+.22*stroke)));
         turn('Fore'+k,-.13-.146*Math.abs(walk)-(s>0?.34*grip*(1-stroke)+.27*scoop:1.48*greeting+.32*pat),0,-.08*greeting);
         turn('Hand'+k,.07*walk,0,0);
         const idle=orientation(-Math.PI-.29*walk,s*1.43,-s*.055);
@@ -619,6 +708,7 @@ window.IslandRig=(()=>{
       tool(planting?(u>=0&&u<1&&grip>.02):grip>.995,kind);
     }
     function dress(look,pigment){
+      hats.visible=look.hat!=='barehead';hairTop.visible=!hats.visible;
       uniforms.knit.value=look.coat==='noel';
       uniforms.skirt.value=girl&&(look.coat==='pleat'||uniforms.knit.value);
       for(const calf of calves)calf.visible=uniforms.skirt.value;
@@ -635,7 +725,7 @@ window.IslandRig=(()=>{
       bagMaterial.color.copy(uniforms.leather.value);
       bagEdgeMaterial.color.copy(uniforms.leather.value).multiplyScalar(.78);
     }
-    return {root,extras,pose,dress};
+    return {root,extras,pose,dress,hats,hairTop,model,bones,uniforms};
   }
   return {build};
 })();

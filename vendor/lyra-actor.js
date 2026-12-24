@@ -1665,7 +1665,26 @@
       this._fitArms(this._contacts(paint,notes,desk,bed,exploring));
     }
 
+    // While the player is in the cabin Lyra stays at her desk, so the promise
+    // "walk in and talk to her face to face" is true at any hour.
+    summonInside(night){
+      if(!this.ready)return;
+      this.pinned=true;
+      this.transit=null;this.atDoor=false;this._stopWalkClip();
+      if(!this.inside||this.mode==='outside'||this.mode==='travel'||
+         (!!night&&this.mode!=='bed')||(!night&&this.mode==='bed'))this.enterRoom(!!night);
+      this.departAt=this.time+1e9;
+    }
+    releaseFromPlayer(night){
+      if(!this.pinned)return;
+      this.pinned=false;
+      if(night)return;
+      this.transit=null;this.atDoor=false;this._stopWalkClip();
+      this.enterOutside();
+    }
+
     schedule(night){
+      if(this.pinned)return;
       if(!this.ready||this.chatting||this.greeting||this.transit)return;
       const e=this.explore;
       if(!this.inside){
