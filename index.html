@@ -6,7 +6,7 @@
   <title>小岛栖遇记</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%236fbfc8'/%3E%3Cpath d='M13 35c8-14 25-18 38-8-4 12-24 18-38 8Z' fill='%233e7567'/%3E%3Cpath d='M28 40V26' stroke='%231e544d' stroke-width='4'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
-<link rel="stylesheet" href="field-journal.css"><link rel="stylesheet" href="archive-shelf.css"><link rel="stylesheet" href="island-ui.css"><link rel="stylesheet" href="wildlife-atlas.css"><link rel="stylesheet" href="wildlife-atlas-theme.css"><link rel="stylesheet" href="observation-island.css"><link rel="stylesheet" href="pause-save.css"><link rel="stylesheet" href="intro.css?v=1224m">
+<link rel="stylesheet" href="field-journal.css"><link rel="stylesheet" href="archive-shelf.css"><link rel="stylesheet" href="island-ui.css"><link rel="stylesheet" href="wildlife-atlas.css"><link rel="stylesheet" href="wildlife-atlas-theme.css"><link rel="stylesheet" href="observation-island.css"><link rel="stylesheet" href="pause-save.css"><link rel="stylesheet" href="intro.css?v=1225a">
 <link rel="preload" as="script" href="assets/hi3d-models.js" fetchpriority="low">
 <link rel="preload" as="image" href="data/opening-poster.jpg" fetchpriority="high">
 <script>
@@ -14,6 +14,12 @@
   const params = new URLSearchParams(location.search);
   const skip = params.get('dev') === '1' || params.get('sample') === '1' || params.get('fresh') === '1';
   window.__islandSkipIntro = skip;
+  try {
+    if(!skip && !params.has('journey')){
+      window.isleCopy=sessionStorage.getItem('eco-isle-open-once');
+      sessionStorage.removeItem('eco-isle-open-once');
+    }
+  } catch {}
   if (skip) document.documentElement.dataset.skipOpening = 'true';
 })();
 </script>
@@ -31,12 +37,14 @@
   </svg>
   <section id="opening" aria-label="小岛栖遇记 · 地球">
     <div id="opening-stage"><img id="opening-poster" src="data/opening-poster.jpg" alt="" fetchpriority="high"></div>
-    <h1 id="isle-title">小岛栖遇记<span>Eco Isle</span></h1>
     <div id="opening-prompt"></div>
   </section>
   <nav id="title-menu" aria-label="游戏菜单">
+    <div id="isle-title" role="heading" aria-level="1" aria-label="小岛栖遇记 Eco Isle"><b>小</b><b>岛</b><b>栖</b><b>遇</b><b>记</b><span>Eco Isle</span></div>
     <button id="continue-game" type="button" disabled>继续探索</button>
     <button id="new-game" type="button">新游戏</button>
+    <button type="button" id="open-copy" title="从本机选择 JSON，在本页临时体验，不覆盖原岛">打开存档</button>
+    <input hidden type="file" id="copy-file" accept=".json,application/json">
     <small id="save-summary">正在读取本机存档…</small>
   </nav>
   <script>
@@ -129,6 +137,7 @@
         <input id="music-toggle" type="checkbox" checked>
         <i class="switch-ui" aria-hidden="true"></i>
       </label>
+      <button id="export-island" type="button" class="pause-title-return">导出存档到电脑</button>
       <button id="pause-title-return" type="button" class="pause-title-return">存档并回到标题</button>
       <small class="pause-shortcuts"><kbd>P</kbd> 暂停 / 继续 · <kbd>Ctrl</kbd>+<kbd>S</kbd> 随时存档 · <kbd>Esc</kbd> 继续</small>
     </dialog>
@@ -456,7 +465,7 @@
   <script src="vendor/wildlife-behavior.js"></script>
   <script src="vendor/wetland-bird.js"></script>
   <script src="vendor/blender-island-meshes.js"></script>
-  <script src="vendor/motion.js?v=1224m"></script>
+  <script src="vendor/motion.js?v=1225a"></script>
   <script src="vendor/animals.js?v=1224h"></script>
   <script src="vendor/wildlife-placements.js"></script>
   <script src="vendor/caretaker-model.js"></script>
@@ -466,13 +475,13 @@
   <script src="plant-traits.js"></script>
   <script src="vendor/plant-art.js?v=1224i"></script>
   <script src="engine.js"></script>
-  <script src="vendor/forecast.js"></script><script src="world.js?v=1224m"></script>
+  <script src="vendor/forecast.js"></script><script src="world.js?v=1225a"></script>
   <script src="vendor/journal-animals.js"></script><script src="vendor/archive-shelf.js"></script><script src="profiles.js"></script>
   <script src="data/species.js"></script>
   <script src="vendor/data-loader.js"></script>
   <script src="vendor/lyra-replies.js?v=1224k"></script>
   <script src="vendor/lyra-voice.js"></script>
-  <script src="wildlife-atlas.js"></script>
+  <script src="wildlife-atlas.js?v=1225a"></script>
   <script src="observation-island.js"></script>
   <script src="intro/d3.min.js"></script>
   <script src="intro/globe-coastlines.js"></script>
@@ -529,7 +538,7 @@
     </section>
   </dialog>
   <link rel="stylesheet" href="wardrobe.css">
-  <script src="island-rig.js?v=1224m"></script><script src="wardrobe.js?v=1224g"></script>
+  <script src="island-rig.js?v=1225a"></script><script src="wardrobe.js?v=1224g"></script>
   <script src="sounds.js"></script>
   <script src="music.js"></script>
   <link rel="stylesheet" href="extras.css">
@@ -545,6 +554,6 @@
     <p id="lyra-history-empty">还没有聊天记录，你可以跟Lyra聊天哦。走进小屋当面找她，聊过的话会记在这里。</p>
   </dialog>
   <div id="photo-bar" hidden><span>点地面取景 · 拖动旋转 · 滚轮变焦</span><button id="selfie">对准我</button><select id="stance"><option value="idle">自然站立</option><option value="wave">挥手</option><option value="bend">俯身</option><option value="dig">挥锹定格</option></select><button id="turn">转身</button><button id="snap">拍照</button><button id="done">退出</button></div>
-  <script src="app.js?v=1224m"></script>
+  <script src="app.js?v=1225a"></script>
 </body>
 </html>
