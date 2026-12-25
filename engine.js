@@ -78,7 +78,7 @@
       }));
     }
 
-    analyze(grid, size, extras = null) {
+    analyze(grid, size, extras = null, preserveTides = false) {
       const N = size * size;
       const T = this.T;
       const raw = new Uint8Array(N);
@@ -116,7 +116,7 @@
         }
       }
       for (let i = 0; i < N; i++) {
-        if (raw[i] === tidal && !visited[i]) raw[i] = this.invalid;
+        if (!preserveTides && raw[i] === tidal && !visited[i]) raw[i] = this.invalid;
       }
 
       const count = new Int32Array(T);
@@ -254,13 +254,14 @@
       return total;
     }
 
-    largestPatch(m, types) {
+    largestPatch(m, types, include = null, onPatch = null) {
       const size = m.size;
       const N = size * size;
       const seen = new Uint8Array(N);
       const inSet = new Uint8Array(this.T);
       for (const t of types) inSet[t] = 1;
       const hasType = i => {
+        if (include && !include(i)) return false;
         if (inSet[m.raw[i]]) return true;
         if (!m.extra?.length) return false;
         for (const layer of m.extra) {
@@ -291,6 +292,7 @@
             }
           }
         }
+        if (onPatch) onPatch(q.subarray(0, tail));
         if (area > best) best = area;
       }
       return best;
@@ -306,6 +308,35 @@
         }
       }
       return best;
+    }
+
+    badgerForest(m, sp) {
+      if (m.badgerForest) return m.badgerForest;
+      const patch = sp.gates.find(g => g.kind === 'patch');
+      const radius = sp.gates.find(g => g.kind === 'human').radius;
+      const sites = new Uint8Array(m.raw.length);
+      const area = this.largestPatch(m, patch.types, i => m.nearestHouse[i] > radius, cells => {
+        if (cells.length >= patch.value) for (const i of cells) sites[i] = 1;
+      });
+      return m.badgerForest = {sites, area, target:patch.value, radius};
+    }
+
+    quietWood(sp, m) {
+      if(typeof sp.coreTypes[0]==='string')sp=this.prepared.find(p=>p.id===sp.id);
+      if(sp.id==='SHW003') return this.badgerForest(m,sp);
+      const gate=sp.gates.find(g=>g.kind==='human' && g.mode==='far');
+      if(!gate)return null;
+      const cache=m.quietWoods ||= new Map();
+      if(cache.has(sp.id))return cache.get(sp.id);
+      const target=sp.gates.find(g=>g.kind==='area').value;
+      const sites=new Uint8Array(m.raw.length);
+      let area=0;
+      for(const t of sp.coreTypes)for(const i of m.positions[t]){
+        if(!sites[i] && m.nearestHouse[i]>gate.radius){sites[i]=1;area++}
+      }
+      const wood={sites,area,target,radius:gate.radius};
+      cache.set(sp.id,wood);
+      return wood;
     }
 
     coreDistance(sp, m) {
@@ -328,6 +359,12 @@
         return { sat: pass ? 1 : 0, actual: pass ? 1 : 0, target: 1, pass };
       }
       if (kind === 'human') {
+        const wood=this.quietWood(sp,m);
+        if (wood) {
+          const {area, target} = wood;
+          const pass = area >= target;
+          return {sat: Number(pass), actual:area, target, pass, quietForest:true};
+        }
         const d = this.coreDistance(sp, m);
         const pass = sp.coreTypes.some(t=>m.positions[t]?.length) && (cond.mode === 'near' ? d <= cond.radius : d > cond.radius);
         return { sat: pass ? 1 : 0, actual: d, target: cond.radius, pass, mode: cond.mode, core: true };
@@ -394,7 +431,7 @@
       const total = 40 * c.score + 20 * f.score + 25 * r.score + 15 * s.score;
       const tier = this.data.tiers[sp.tier];
       const threshold=tier.threshold-(sp.tier==='B'?14:20);
-      const upper=sp.gates.some(g=>g.kind==='distance')?101:{D:95,C:97,B:99,A:101}[sp.tier];
+      const upper=sp.gates.some(g=>g.kind==='distance'||g.kind==='human')?101:{D:95,C:97,B:99,A:101}[sp.tier];
       const eligible = gatePass && total >= threshold && total < upper;
       return {
         upper, id: sp.id, c, f, r, s, gates, gatePass, total,

@@ -354,6 +354,10 @@
       const li=document.createElement('li'),kbd=document.createElement('kbd');
       kbd.textContent=key;li.append(kbd,action);$('directions').append(li);
     }
+    const chatEntry=document.createElement('button');
+    chatEntry.id='ask-area';chatEntry.type='button';chatEntry.textContent='和 Lyra 聊聊 · 框选区域';
+    chatEntry.onclick=()=>{$('lyra-help').close();talkToLyra()};
+    $('gift-news').after(chatEntry);
     const replay=document.createElement('button');replay.textContent='重看新手教程';
     replay.onclick=()=>{$('lyra-help').close();$('tour-start').click()};$('lyra-help').append(replay);
     for(const b of $('advice').children)b.onclick=()=>switchHints(b.value);
@@ -2189,7 +2193,7 @@
   }
   function allowedPlacementTypes(sp, metrics) {
     const surface = placementInfo(sp.id)?.surface;
-    const choices=sp.id==='SHW020'?['broadleaf','shrub','bamboo']:
+    const choices=sp.gates.some(g=>g.kind==='human'&&g.mode==='far')?['broadleaf','mixed']:sp.id==='SHW020'?['broadleaf','shrub','bamboo']:
       sp.id==='SHW046'?['grass','mud','bare']:sp.id==='SHW034'?['mud','grass','paddy']:
       sp.id==='SHW028'?['grass','flower']:sp.id==='SHW042'?['mud','grass']:
       surface==='water'?['fresh','stream','aquatic']:SURFACE_TYPES[surface]||[];
@@ -2247,8 +2251,9 @@
     SHW044:['shrub'],SHW045:['fresh'],SHW046:['fresh'],SHW047:['paddy']
   };
   const siteCache=new Map();
-  function cellsForSpecies(sp,ev,used,settled=false){
+  function cellsForSpecies(sp,ev,used,settled=false,inside=null){
     const types=allowedPlacementTypes(sp,ev.metrics);
+    const wood=engine.quietWood(sp,ev.metrics);
     const surface=placementInfo(sp.id)?.surface;
     const cover=nearbyCover[sp.id]||[];
     const n=state.size, spacing=5;
@@ -2271,6 +2276,8 @@
     let best=null,score=-Infinity;
     for(const [priority,type] of types.entries()){
       for(const i of ev.metrics.positions[IDX[type]]||[]){
+        if(inside&&!inside(i))continue;
+        if(wood&&!wood.sites[i])continue;
         if(!settled&&distance[i]>8&&surface!=='wall')continue;
         const x=i%n,y=Math.floor(i/n);
         if(Math.hypot(x-55,y-95)<4)continue;
@@ -2298,7 +2305,7 @@
       const sp=SPECIES_BY_ID.get(id);
       const prior=state.animalCells.get(id);
       const types=allowedPlacementTypes(sp,state.lastEval.metrics);
-      const valid=prior!=null&&cellHasHabitatType(prior,types);
+      const valid=prior!=null&&cellHasHabitatType(prior,types)&&(engine.quietWood(sp,state.lastEval.metrics)?.sites[prior]!==0);
       if(valid&&![...used].some(j=>Math.hypot(j%MAP_SIZE-prior%MAP_SIZE,Math.floor(j/MAP_SIZE)-Math.floor(prior/MAP_SIZE))<5)){
         used.add(prior);continue;
       }
@@ -3252,11 +3259,11 @@
     const raw=(rule.text||'').split(/[≥≤<>＝=]/)[0].replace(/单块林/,'连片林地').trim();
     return raw==='林'?'林地':raw||'合适的生境';
   }
-  function buildStep(rule,detail,short=false){
+  function buildStep(rule,detail,short=false,metrics=state.lastEval.metrics){
     if(rule.kind==='or'){
-      const options=rule.options.map(raw=>({raw,...engine.evalCondition(raw,state.lastEval.metrics,{},residents())}));
+      const options=rule.options.map(raw=>({raw,...engine.evalCondition(raw,metrics,{},residents())}));
       const best=options.sort((a,b)=>b.sat-a.sat)[0];
-      return buildStep(best.raw,best,short);
+      return buildStep(best.raw,best,short,metrics);
     }
     if(rule.kind==='host')return '先吸引'+rule.name+'来岛上，见到它后记得录入图鉴。';
     if(rule.kind==='human'){
@@ -3289,10 +3296,13 @@
     return progress+action+label+'，再'+(plant?'种':'放')+amount+(plant?'株':unit)+'。'+where;
   }
 
-  function buildAdvice(sp,short=state.settings.mode==='short',full=false){
-    const r=state.lastEval.results[sp.id],spec=engine.prepared.find(x=>x.id===sp.id);
+  function buildAdvice(sp,short=state.settings.mode==='short',full=false,evaluation=state.lastEval){
+    const r=evaluation.results[sp.id],spec=engine.prepared.find(x=>x.id===sp.id);
     if(visit?.id===sp.id)return visitHint(sp);
     if(state.everHosted.has(sp.id)&&!isAway(sp.id))return '它已经住在岛上了。换个时段或天气观察它吧。';
+    const forest=engine.quietWood(spec,evaluation.metrics);
+    if(forest&&sp.id!=='SHW003'&&forest.area<forest.target)return '距屋宇超过'+forest.radius+'格的林地有'+forest.area+'格，还差'+(forest.target-forest.area)+'格。请在远离屋宇的地方补种阔叶林或混交林。';
+    if(forest&&forest.area<forest.target)return '距屋宇超过'+forest.radius+'格的连片林最多有'+forest.area+'格，还差'+(forest.target-forest.area)+'格。往远离屋宇的一侧连接阔叶林或混交林，斜角不算相连。';
     const failures=r.gates.flatMap((g,i)=>g.pass?[]:[{raw:spec.gates[i],...g}]);
     const details=[r.c,r.r,r.f,r.s].flatMap(g=>g.details);
     if(failures.length){
@@ -3307,9 +3317,9 @@
       return (short?'布置得有些密了。':'生境得分为'+r.total.toFixed(1)+'，需要低于'+r.upper+'。')+'先试着收回'+(short?'少量':'一处')+name+'，保留必要的生境。';
     }
     if(r.eligible){
-      if(!allowedPlacementTypes(sp,state.lastEval.metrics).length)return '还缺合适的落脚点。'+attractionHints[sp.id];
+      if(!allowedPlacementTypes(sp,evaluation.metrics).length)return '还缺合适的落脚点。'+attractionHints[sp.id];
       if(r.spaceBlocked){
-        const type=allowedPlacementTypes(sp,state.lastEval.metrics)[0];
+        const type=allowedPlacementTypes(sp,evaluation.metrics)[0];
         if(placementInfo(sp.id)?.surface==='wall')return '附近的墙面没有空位，试着在另一处添一段墙。';
         return '还缺能落脚的地方。让'+materialLabel(type)+'靠近'+nearbyCover[sp.id].map(materialLabel).join('或')+(short?'，避开其他动物。':'，两者相距不超过8格，离其他动物至少5格。');
       }
@@ -3320,25 +3330,174 @@
     return next?(full?'必要条件都满足了，目前生境得分'+r.total.toFixed(1)+'，还需达到'+r.threshold+'。可以这样改善：':'')+buildStep(next.raw,next,short):attractionHints[sp.id];
   }
 
-  function habitatQuestion(q,last){
+  function pickHabitatArea(previous, done){
+    const panel=document.createElement('dialog');
+    panel.style.cssText='padding:18px;border:1px solid #bcaf89;border-radius:22px;background:#fff8e6;color:#395747;text-align:center;max-height:94dvh;overflow:auto;width:fit-content;margin:auto;position:fixed;inset:0';
+    panel.innerHTML='<strong>框选想问 Lyra 的区域</strong><p style="margin:6px">上北下南 · 拖动框选，轻点选附近 15 × 15 格</p><canvas style="display:block;margin:auto;width:min(76vw,57dvh,520px);height:auto;touch-action:none;cursor:crosshair;border-radius:10px"></canvas><p></p><button>取消</button> <button>询问这片区域</button>';
+    document.body.append(panel);
+    const map=panel.querySelector('canvas'),ctx=map.getContext('2d'),label=panel.querySelectorAll('p')[1];
+    const [cancel,accept]=panel.querySelectorAll('button');
+    for(const b of [cancel,accept])b.style.cssText='border:0;border-radius:18px;padding:8px 16px;background:#416a55;color:white;cursor:pointer';
+    const n=state.size,scale=5;
+    map.width=map.height=n*scale;
+    const base=document.createElement('canvas');
+    base.width=base.height=map.width;
+    const ink=base.getContext('2d');
+    for(let i=0;i<n*n;i++){
+      ink.fillStyle=DATA.types[TYPE_KEYS[state.grid[i]]]?.color||'#acd8db';
+      ink.fillRect(i%n*scale,Math.floor(i/n)*scale,scale,scale);
+      if(state.stackShrub[i]){
+        ink.fillStyle=DATA.types.shrub.color;
+        ink.fillRect(i%n*scale,Math.floor(i/n)*scale,2,2);
+      }
+    }
+    let box=previous,start=null;
+    function render(){
+      ctx.drawImage(base,0,0);
+      accept.disabled=!box||!!start;
+      accept.style.opacity=accept.disabled?'.5':'1';
+      label.textContent='选好后，输入动物名或询问适合吸引谁';
+      if(!box)return;
+      const {x,y,w,h}=box;
+      ctx.fillStyle='#112f3859';ctx.fillRect(0,0,map.width,map.height);
+      ctx.drawImage(base,x*scale,y*scale,w*scale,h*scale,x*scale,y*scale,w*scale,h*scale);
+      ctx.strokeStyle='#fff6b7';ctx.lineWidth=3;
+      ctx.strokeRect(x*scale,y*scale,w*scale,h*scale);
+      label.textContent=w+' × '+h+' 格 · '+w*h+' 格';
+    }
+    function point(e){
+      const r=map.getBoundingClientRect(),cell=v=>Math.max(0,Math.min(n-1,Math.floor(v*n/r.width)));
+      return [cell(e.clientX-r.left),cell(e.clientY-r.top)];
+    }
+    map.onpointerdown=e=>{
+      if(!e.isPrimary||e.button!==0)return;
+      map.setPointerCapture(e.pointerId);start=point(e);map.onpointermove(e);
+    };
+    map.onpointermove=e=>{
+      if(!start||!e.isPrimary)return;
+      const [a,b]=start,[c,d]=point(e);
+      box={x:Math.min(a,c),y:Math.min(b,d),w:Math.abs(a-c)+1,h:Math.abs(b-d)+1};
+      render();
+    };
+    map.onpointerup=e=>{
+      if(!start||!e.isPrimary)return;
+      map.onpointermove(e);start=null;
+      if(box.w===1&&box.h===1){
+        const edge=v=>Math.max(0,Math.min(n-15,v-7));
+        box={x:edge(box.x),y:edge(box.y),w:15,h:15};
+      }
+      render();
+    };
+    map.onpointercancel=()=>{start=null;box=previous;render()};
+    cancel.onclick=()=>panel.close();
+    accept.onclick=()=>{panel.close();done(box)};
+    panel.onclose=()=>panel.remove();
+    render();panel.showModal();
+  }
+
+  const inHabitatBox=(box,n)=>i=>i%n>=box.x&&i%n<box.x+box.w&&Math.floor(i/n)>=box.y&&Math.floor(i/n)<box.y+box.h;
+
+  function suggestAreaVisitors(box){
+    const m=engine.analyze(state.grid,state.size,layerEvalArrays()),inside=inHabitatBox(box,m.size);
+    const local=regionMetrics(m,inside),used=new Set(state.animalCells.values()),present=residents();
+    siteCache.clear();
+    const choices=[];
+    for(const spec of engine.prepared){
+      if(present.has(spec.id))continue;
+      const r=engine.evaluateSpecies(spec,m,present),here=engine.evaluateSpecies(spec,local,present);
+      const site=cellsForSpecies(SPECIES_BY_ID.get(spec.id),{metrics:m},used,false,inside);
+      const core=spec.coreTypes.some(t=>local.positions[t].length);
+      if(site==null&&!core)continue;
+      const ready=r.eligible&&site!=null;
+      choices.push({name:spec.name,ready,score:(ready?500:0)+(site!=null?120:0)+here.total+r.total*.25});
+    }
+    choices.sort((a,b)=>b.score-a.score);
+    return choices.slice(0,3);
+  }
+
+  function regionMetrics(m,inside){
+    const local=engine.analyze(m.raw.map((v,i)=>inside(i)?v:engine.invalid),m.size,m.extra,true);
+    local.nearestHouse=m.nearestHouse;
+    local.nearestLamp=m.nearestLamp;
+    return local;
+  }
+
+  function areaAdvice(q,sp,m,spec,box){
+    const n=m.size, brook=/溪|河流/.test(q);
+    const dir=q.replaceAll("东西","").match(/东北|西北|东南|西南|南|北|东|西|下方|下面|上方|上面|左边|右边/)?.[0];
+    if(!box&&!dir&&!brook)return '';
+    const stream=m.positions[IDX.stream];
+    if(!box&&brook&&!stream.length)return '岛上还没有溪流，我先查全岛。';
+    const x=i=>i%n,y=i=>Math.floor(i/n);
+    const center=f=>brook?stream.reduce((sum,i)=>sum+f(i),0)/stream.length:(n-1)/2;
+    const cx=center(x),cy=center(y);
+    const inside=box?inHabitatBox(box,n):i=>!dir?stream.some(j=>Math.hypot(x(i)-x(j),y(i)-y(j))<=12):
+      (!/[南下]/.test(dir)||y(i)>cy)&&(!/[北上]/.test(dir)||y(i)<cy)&&
+      (!/[东西左右]/.test(dir)||(/[东右]/.test(dir)?x(i)>cx:x(i)<cx));
+    const local=regionMetrics(m,inside);
+    const result=engine.evaluateSpecies(spec,local,residents());
+    const used=new Set(state.animalCells.values());
+    const site=cellsForSpecies(sp,{metrics:m},used,false,inside);
+    const wood=engine.quietWood(spec,m);
+    const connected=wood&&wood.sites.some((v,i)=>v&&inside(i));
+    const farthest=m.nearestHouse.reduce((d,v,i)=>inside(i)?Math.max(d,v):d,0);
+    let info=box?'框选的'+box.w+' × '+box.h+'格内：':(brook?(dir?'以溪流中心为界，往'+dir+'看':'溪流周围12格'):'小岛'+dir)+'：';
+    if(wood&&farthest<=wood.radius){
+      info+='这里最远也只离屋宇'+farthest+'格，林地要离屋宇超过'+wood.radius+'格。可以换个位置或移走附近的屋宇。';
+    }else if(local.badgerForest){
+      const f=local.badgerForest;
+      info+='最大连片林有'+result.gates.find((g,i)=>spec.gates[i].kind==='patch').actual+'格。只算距屋宇超过'+f.radius+'格的部分，最大连片林有'+f.area+'格，'+(f.area>=f.target?'达到'+f.target+'格要求。':connected?'林地延伸到区域外，合起来已经达标，无需补树。':'若只靠这一区域，还差'+(f.target-f.area)+'格，往远离屋宇的方向补林吧。');
+    }else{
+      const localWood=engine.quietWood(spec,local);
+      const gaps=result.gates.flatMap((g,i)=>{
+        const gate=spec.gates[i];
+        if(g.pass)return [];
+        if(localWood&&gate.kind==='human'&&connected)return [];
+        if(localWood&&gate.kind==='human')return ['距屋宇超过'+localWood.radius+'格的林地有'+localWood.area+'格，还缺'+(localWood.target-localWood.area)+'格。'];
+        return [buildStep(gate,g,false,local)];
+      });
+      info+=gaps.length?'单看这片区域，'+gaps.join(''):'这片区域满足必要条件。';
+    }
+    if(!residents().has(sp.id)){
+      if(site!=null)info+='这里有可用的落脚点。';
+      else if(connected){
+        const cover=nearbyCover[sp.id]||[];
+        const distances=siteCache.get(cover.join('/'));
+        let nearest=Infinity;
+        for(let i=0;i<wood.sites.length;i++)if(wood.sites[i]&&inside(i))nearest=Math.min(nearest,distances[i]);
+        info+=nearest>8?'在这片林地8格内补上'+cover.map(materialLabel).join('或')+'，才能落脚。':'落脚点还要离其他动物至少5格，试着把林地往空处延伸。';
+      }else if(!wood)info+='这里暂时没有合适的空位。';
+    }
+    return info+'选区外的生境也计入全岛判定。\n全岛来看，';
+  }
+
+  function habitatQuestion(q,last,box=null){
     if(!state.lastEval||/怎么收回材料|提示模式|讲解模式|提示强度/.test(q))return null;
     const named=SPECIES.filter(s=>q.includes(s.name)).sort((a,b)=>b.name.length-a.name.length)[0];
-    if(!/没来|没到|没出现|不来|没有来|没有出现|不出现|没能来|引来|来不了|不肯来|等不到|怎么才能|还没|想见|没见|没找到|吸引|条件|搭建|建造|种|铺|放了|缺|太多|多少|几格|还差|生境|连片|收回|不够|来访|入住|怎么改|怎么办|还要|还需/.test(q))return null;
+    if(!(box&&(named||(last&&/这儿|适合|可以吗|怎么弄|能住|合适|行吗|呢$/.test(q))))&&!/为什么|南边|北边|东边|西边|下方|下面|上方|左边|右边|不满足|不符合|达标|能来|这片|那片|溪|没来|没到|没出现|不来|没有来|没有出现|不出现|没能来|引来|来不了|不肯来|等不到|怎么才能|还没|想见|没见|没找到|吸引|条件|搭建|建造|种|铺|放了|缺|太多|多少|几格|还差|生境|连片|收回|不够|来访|入住|怎么改|怎么办|还要|还需/.test(q))return null;
     const sp=named||last||(/还差|还缺|还需要|下一步/.test(q)?SPECIES_BY_ID.get(taskTarget):null);
     if(!sp)return null;
-    const r=state.lastEval.results[sp.id];
+    const spec=engine.prepared.find(s=>s.id===sp.id);
+    const metrics=engine.analyze(state.grid,state.size,layerEvalArrays());
+    const fresh=engine.evaluateSpecies(spec,metrics,residents());
+    siteCache.clear();
+    if(fresh.eligible&&!residents().has(sp.id))fresh.spaceBlocked=cellsForSpecies(sp,{metrics},new Set(state.animalCells.values()))==null;
+    const region=areaAdvice(q.replaceAll(sp.name,''),sp,metrics,spec,box);
     const nearCabin=/小屋|木屋|你.*屋|屋后|屋子/.test(q);
-    const extra=nearCabin&&r.gates.some((g,i)=>engine.prepared.find(x=>x.id===sp.id).gates[i].kind==='human')?'我的小屋不计入屋宇距离，只有你建的屋宇才算。':'';
+    const extra=nearCabin&&spec.gates.some(g=>g.kind==='human')?'我的小屋不计入屋宇距离，只有你建的屋宇才算。':'';
     let intro=extra+'我查了'+sp.name+'的来访条件。';
-    if(nearCabin&&/林|树/.test(q)){
-      const m=state.lastEval.metrics,n=m.size;
+    if(!box&&nearCabin&&/林|树/.test(q)){
+      const m=metrics,n=m.size;
       const nearby=[...m.positions[IDX.broadleaf],...m.positions[IDX.mixed]].filter(i=>{
         const x=i%n+.5-(n/2-START_SIZE/4),y=Math.floor(i/n)+.5-(n/2+START_SIZE/4);
         return x>y&&Math.hypot(x,y)<=20;
       }).length;
       intro='我屋后20格内的阔叶林和混交林合计'+nearby+'格。'+extra;
     }
-    return {sp,text:intro+buildAdvice(sp,false,true),suggestions:['还缺什么材料？','怎么切换提示模式？','怎么收回材料？']};
+    const overall=region&&fresh.eligible&&!fresh.spaceBlocked&&!residents().has(sp.id)&&visit?.id!==sp.id
+      ?'岛上已有合适的住处，来访位置不一定在这片区域。'
+      :buildAdvice(sp,false,true,{metrics,results:{[sp.id]:fresh}});
+    return {sp,text:intro+region+overall,suggestions:box?['这里适合吸引谁？','还缺什么材料？']:['还缺什么材料？','怎么切换提示模式？','怎么收回材料？']};
   }
 
   let taskTarget=null;
@@ -4125,12 +4284,12 @@
     if (dialog && !dialog.open) dialog.showModal();
   }
   function talkToLyra(){
-    const dialog=$('lyra-chat'),log=$('chat-log'),input=$('chat-input'),actor=world.lyra;
-    if(dialog.open||!actor?.ready)return;
+    const dialog=$('lyra-chat'),log=$('chat-log'),input=$('chat-input'),actor=world.lyra||{};
+    if(dialog.open)return;
     if(document.pointerLockElement)document.exitPointerLock();
     closeLyraDialogue();
     actor.chatting=true;
-    const activity=actor.inside?actor.mode:actor.explore.phase==='walk'?'walk':actor.explore.action||actor.outsideAction;
+    const activity=actor.inside?actor.mode:actor.explore?.phase==='walk'?'walk':actor.explore?.action||actor.outsideAction;
     const work={desk:'我在把今天看到的动物画进手记。你也可以翻翻背后的书架。',bed:'我在读一本夜行动物图鉴。你猜，壁虎为什么喜欢守在灯旁？飞来的小虫正好是它的晚餐。',walk:'我正在沿小径找新脚印。一起走一段吗？',paint:'我在画海岸线。潮水每退一点，画上的滩涂就得再添一笔。',notes:'我在记刚才听见的鸟叫。你有什么新发现？',telescope:'我在用望远镜看远处的访客。'}[activity]||'我在听海风。';
     function say(line,mine=false,remember=true){
       const p=document.createElement('p');
@@ -4147,12 +4306,47 @@
         return button;
       }));
     }
-    let lastSpecies=null;
+    let lastSpecies=null,lastArea='',box=null;
+    const scope=document.createElement('button'),clear=document.createElement('button');
+    const bar=document.createElement('div');
+    bar.style.cssText='display:flex;gap:6px;flex-wrap:wrap';
+    for(const b of [scope,clear]){
+      b.type='button';
+      b.style.cssText='border:1px solid #b9c7a0;background:#edf1db;color:#345947;border-radius:18px;padding:5px 12px;font-size:13px;cursor:pointer';
+      bar.append(b);
+    }
+    $('chat-scope')?.remove();
+    bar.id='chat-scope';
+    $('chat-topics').before(bar);
+    const originalPlaceholder=input.placeholder;
+    function setBox(value){
+      box=value;lastArea='';
+      scope.textContent=box?'重新框选 · '+box.w+' × '+box.h+' 格':'在地图上框选区域';
+      clear.hidden=!box;clear.textContent='切回全岛';
+      input.placeholder=box?'输入动物名，或问这里适合吸引谁':originalPlaceholder;
+    }
+    setBox(null);
+    clear.onclick=()=>{setBox(null);refreshTopics();input.focus()};
+    scope.onclick=()=>pickHabitatArea(box,value=>{
+      setBox(value);
+      refreshTopics(['这里适合吸引谁？',...(lastSpecies?[lastSpecies.name+'还缺什么？']:['狗獾还缺什么？'])]);
+      input.focus();
+    });
     function ask(q){
       if(!q)return;
-      const custom=habitatQuestion(q,lastSpecies);
+      if(box&&/全岛/.test(q))setBox(null);
+      if(box&&!SPECIES.some(s=>q.includes(s.name))&&/吸引谁|吸引哪|能吸引哪些|谁会来|适合哪|适合谁|哪些动物|什么动物|推荐|适合什么|吸引什么|能来什么/.test(q)){
+        const picks=suggestAreaVisitors(box);
+        say(picks.length?'这片区域可以考虑：'+picks.map(p=>p.name+(p.ready?'（已满足来访条件）':'（还需改善）')).join('、')+'。点名字看具体条件。':'这片区域暂时没有匹配的未入住动物，可以扩大范围，或输入想吸引的动物名。');
+        refreshTopics(picks.map(p=>p.name+'还缺什么？'));return;
+      }
+      const follow=!box&&lastArea&&/这片|那片|这里|那里|还差|还缺|还要/.test(q)&&!/[南北东西溪]|上方|下方|左边|右边|全岛/.test(q);
+      const query=follow?lastArea+' '+q:q;
+      const custom=habitatQuestion(query,lastSpecies,box);
       if(custom){
         lastSpecies=custom.sp;
+        const direction=query.replaceAll(custom.sp.name,'').replaceAll('东西','').match(/东北|西北|东南|西南|南|北|东|西|下方|下面|上方|上面|左边|右边/)?.[0]||'';
+        lastArea=(/溪|河流/.test(query)?'溪流':'')+direction;
         if(!state.everHosted.has(lastSpecies.id)){taskTarget=lastSpecies.id;buildSteps=0;refreshTasks();}
         say(custom.text);refreshTopics(custom.suggestions);return;
       }
@@ -4169,7 +4363,7 @@
     const send=q=>{if(!q)return;say(q,true);ask(q);input.value='';input.focus();};
     $('chat-send').onsubmit=e=>{e.preventDefault();send(input.value.trim())};
     $('chat-topics').onclick=e=>{if(e.target.tagName==='BUTTON')send(e.target.textContent)};
-    dialog.onclose=()=>{actor.chatting=false;input.value=''};
+    dialog.onclose=()=>{actor.chatting=false;input.value='';input.placeholder=originalPlaceholder;bar.remove()};
     log.replaceChildren();dialog.show();
     const context=lyraContext();
     if(!lyraChatIntroShown && window.LyraVoice?.projectIntro){
