@@ -345,7 +345,7 @@
       ['码头旁的小屋','单击场景里的小屋会打开小屋面板，不会直接把你传进屋里；点面板里的「走进木屋」才进得去。面板里能调提示模式和收录提醒；屋里可以点书架看动物档案墙、看墙上的上海观测地图，还能和 Lyra 当面聊天，聊天记录会保存在本机。'],
       ['信封 → 左键点动物','三种模式都会通过信封和荧光提醒动物来访与新行为。主视角下走近发光的动物，点击它并录入图鉴。点小地图回俯视。'],
       ['左下手册 → 书签','切换动物与装扮。动物按上海观测数分级，100 条起三星，20–99 条四星，0–19 条五星。'],
-      ['右下角 Lyra','详细模式说明现有数量和缺口，每完成三笔建造或收回，会复查当前目标。简短模式只说材料类别，不会隔几笔提醒。无提示时 Lyra 不主动说话，来信和荧光照常。'],
+      ['右下角 Lyra','详细模式说明现有数量和缺口，每完成三笔建造或收回，会复查当前目标。简短模式只说材料类别，不会隔几笔提醒。无提示时只在进屋时介绍地图和书架，来信和荧光照常。'],
       ['向 Lyra 问建造','走近 Lyra，点她聊天。说出动物名和遇到的问题，例如“我在你屋后种了林子，狗獾为什么还没来？”她会核对全岛情况，也能接着问“还缺什么？”'],
       ['查看记录','点右下角头像，可重看教程、查聊天记录和调整收录提醒。'],
       ['合照 → 拍照','单击地面选景或点「对准我」，拖动构图，滚轮变焦，选姿势、转身，点「拍照」保存。Esc 退出。'],
@@ -1225,8 +1225,8 @@
     if (hadFocus) $('lyra-avatar')?.focus({ preventScroll: true });
   }
 
-  function showLyraLines(messages, { replace = false, force = false } = {}) {
-    if(state.settings.mode==='quiet'||(!force&&(photo||tourActive)))return;
+  function showLyraLines(messages, { replace = false, force = false, cabinWelcome = false } = {}) {
+    if((state.settings.mode==='quiet'&&!cabinWelcome)||(!force&&(photo||tourActive)))return;
     const dialogue = $('lyra-dialogue');
     if (!dialogue) return;
     syncLyraPortrait();
@@ -3406,6 +3406,7 @@
       if($('welcome').open)$('welcome').close();
     }
     const introSteps=[
+      ['#lyra-avatar','嗨，我是小岛管理员 Lyra！','我帮你打理小岛，平时爱沿着海岸找脚印、画自然手记。岛上的动物喜欢住在哪儿，我可熟啦！有问题就来岛上找我，走近后点击我，就能提问、聊天。也可以点右下角我的头像，翻翻上岛指南。'],
       ['#follow-btn','切换视角与移动','点击主视角或小地图，双击地面引路，按 WASD 接管移动，按住 Shift 加速。走近动物再点击它。切回俯瞰全岛就能建造。'],
       ['#weather','换个天气再观察','点击已解锁的天气切换。不同天气会有不同的动物出现，熟悉的动物也可能展示新行为。多收集物种还能解锁更多天气。'],
       ['#lyra-avatar','随时找 Lyra','需要调整提示时，点右下角 Lyra 头像。详细会报数量，每建三笔复查一次。简短只提示材料类别。无提示时 Lyra 不主动说话，来信和荧光照常。'],
@@ -4453,7 +4454,7 @@
       document.body.classList.toggle('indoors',inside);
       if(inside){
         syncView();
-        showLyraLines(['想看看岛上的动物吗？点书架就能翻图鉴，点墙上的地图还能查看上海的观测记录。'],{replace:true,force:true});
+        showLyraLines(['点墙上的地图，可以查看上海的观测记录。点书架，还能翻阅动物档案哦！'],{replace:true,force:true,cabinWelcome:true});
         updateHintText();
       }else{
         syncView();

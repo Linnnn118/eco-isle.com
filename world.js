@@ -115,7 +115,35 @@
   // QA / photo-mode freeze. The render loop keeps drawing; simulation time stops.
   let portraitModel=null, paused = false;
   let focusSaved = null, activeFocus = null;
+  let exitCue;
+  function showExitCue(){
+    if(!exitCue){
+      exitCue=new T.Group();
+      exitCue.scale.setScalar(1/5.5);
+      const shape=new T.Shape();
+      const outline=[[-.78,.009],[-.034,.009],[-.148,.111],[-.135,.125],[0,0],[-.135,-.125],[-.148,-.111],[-.034,-.009],[-.78,-.009]];
+      shape.moveTo(...outline[0]);
+      for(const point of outline.slice(1))shape.lineTo(...point);
+      shape.closePath();
+      const arrow=new T.Mesh(new T.ExtrudeGeometry(shape,{depth:.018,bevelSize:.002,bevelThickness:.002,bevelSegments:3}),[new T.MeshBasicMaterial({color:0xffffff}),new T.MeshBasicMaterial({color:0xc9d5dc})]);
+      exitCue.add(arrow);
+      const c=document.createElement("canvas");c.width=512;c.height=768;
+      const ctx=c.getContext("2d");
+      ctx.translate(256,512);ctx.scale(480,-480);ctx.translate(.39,0);
+      ctx.beginPath();for(const point of outline)ctx.lineTo(...point);ctx.closePath();
+      ctx.fillStyle=ctx.shadowColor="white";
+      for(const blur of [16,6]){ctx.shadowBlur=blur;ctx.fill();}
+      ctx.resetTransform();ctx.font='300 212px "Island Handwriting","LXGW WenKai",KaiTi,cursive';ctx.textAlign="center";
+      ctx.shadowBlur=7;ctx.fillText("出口",256,416);
+      const label=new T.Mesh(new T.PlaneGeometry(512/480,768/480),new T.MeshBasicMaterial({map:new T.CanvasTexture(c),transparent:true,depthWrite:false}));
+      label.position.set(-.39,128/480,-.009);exitCue.add(label);
+      exitCue.quaternion.setFromRotationMatrix(new T.Matrix4().lookAt(
+        new T.Vector3(...ROOM_VIEW.position),new T.Vector3(...ROOM_VIEW.target),new T.Vector3(0,1,0)));
+    }
+    cabinModel.group.add(exitCue);exitCue.position.set(0,1.22,2.08);
+  }
   function enterRoom(onFoot=false){
+    if(cabinModel && !roomReturn)showExitCue();
     if(!cabinModel || roomReturn) return;
     cancelGuide();
     cabinModel.open=onFoot;
@@ -142,6 +170,7 @@
     if(!roomReturn)return;
     treeRoot.visible=customRoot.visible=animalDecorRoot.visible=true;
     if(shelterRoot)shelterRoot.visible=true;
+    exitCue?.parent?.remove(exitCue);
     const old=roomReturn;
     roomReturn=null;
     lyraActor?.releaseFromPlayer?.(currentNight);
@@ -5500,6 +5529,7 @@
     const f=forecast.read(currentSeason,currentNight);
     f.darkness=darkness;
     f.morning=isMorning;f.sunX=sun.position.x;
+    if(roomReturn && exitCue)exitCue.position.set(0,1.22,2.08),exitCue.translateX(-.0064*(1+Math.cos(elapsed*3)));
     forecast.update(f,elapsed,camera.position,walking,roomReturn);
     occupied.length=0;
     residentTick++;
