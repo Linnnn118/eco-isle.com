@@ -2839,7 +2839,7 @@
       $('guide-status').title='点击或按 WASD 停止引路';
       return;
     }
-    // Only Lyra and the cabin respond to single taps in empty-hand map mode.
+    // Only Lyra responds to single taps in empty-hand map mode.
     const tap={x:px,y:py,cell,time:e.timeStamp};
     pendingTap=tap;
     tap.timer=setTimeout(()=>{
@@ -2847,7 +2847,6 @@
       clearTap();
       if(world.walking||!emptyHand||state.clearing||state.expanding||!canVisit()||paused||orbit)return;
       if(world.pickLyra(px,py))return talkToLyra();
-      if(world.pickCabin(px,py))return openCabinDialog();
       if(world.pickAnimal(px,py))showToast('切到主视角，点击动物收集');
     },580);
   }
